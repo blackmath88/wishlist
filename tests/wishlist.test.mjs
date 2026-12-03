@@ -205,3 +205,54 @@ test('signed business owner succeeds and incorrect signature, audience or expiry
   )
   assert.equal(fetch.mock.callCount(), 1)
 })
+
+test('uploaded PNG survives a family read and an owner may remove it', async () => {
+  const db = open()
+  const write = async (path, form) =>
+    Effect.runPromise(
+      handle(
+        new Request(origin + path, {
+          method: 'POST',
+          headers: { origin },
+          body: form,
+        }),
+        db,
+        async () => true,
+      ),
+    )
+  const form = new FormData()
+  for (const [k, v] of Object.entries({ ...blank, title: 'Blumen' }))
+    if (k !== 'favorite') form.set(k, v)
+  const source =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/bLkAAAAASUVORK5CYII='
+  form.set(
+    'photo',
+    new Blob([Buffer.from(source, 'base64')], { type: 'image/png' }),
+    'blume.png',
+  )
+  assert.equal((await write('/owner/new', form)).status, 303)
+  const row = await db
+    .prepare('SELECT id FROM wishes WHERE data LIKE ?')
+    .bind('%Blumen%')
+    .first()
+  const rotated = await write('/owner/share/rotate', new FormData())
+  const link = (await rotated.text()).match(/\/s\/[a-f0-9]{64}/)[0]
+  const family = async () =>
+    await (
+      await Effect.runPromise(
+        handle(new Request(origin + link), db, async () => false),
+      )
+    ).text()
+  assert.match(await family(), /data:image\/png;base64,/)
+  form.delete('photo')
+  form.set('removePhoto', 'on')
+  assert.equal((await write('/owner/edit/' + row.id, form)).status, 303)
+  assert.doesNotMatch(await family(), /data:image\/png;base64,/)
+  form.set(
+    'photo',
+    new Blob(['<svg></svg>'], { type: 'image/png' }),
+    'fake.png',
+  )
+  assert.equal((await write('/owner/edit/' + row.id, form)).status, 422)
+  db.close()
+})

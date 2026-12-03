@@ -1,6 +1,6 @@
 import { Effect } from 'effect'
 
-import { type Wish, type Draft } from './domain.ts'
+import { type Draft, validate } from './domain.ts'
 export interface Db {
   prepare(
     sql: string,
@@ -28,14 +28,11 @@ export function storage(db: Db) {
           .bind(Number(archived))
           .all<{ id: string; data: string; archived: number }>()
         return r.results
-          .map(
-            row =>
-              ({
-                ...JSON.parse(row.data),
-                id: row.id,
-                archived: !!row.archived,
-              }) as Wish,
-          )
+          .map(row => ({
+            ...validate(JSON.parse(row.data)),
+            id: row.id,
+            archived: !!row.archived,
+          }))
           .sort((a, b) => Number(b.favorite) - Number(a.favorite))
       }),
     get: (id: string) =>
@@ -45,7 +42,7 @@ export function storage(db: Db) {
           .bind(id)
           .first<{ data: string; archived: number }>()
         return r
-          ? ({ ...JSON.parse(r.data), id, archived: !!r.archived } as Wish)
+          ? { ...validate(JSON.parse(r.data)), id, archived: !!r.archived }
           : null
       }),
     add: (id: string, draft: Draft) =>

@@ -15,7 +15,7 @@
     "format": "oxfmt",
     "test": "vitest run && node --test tests/wishlist.test.mjs",
     "test:infra-guard": "node --test tests/deploy-gate.test.mjs",
-    "lint": "oxlint src && effect-tsgo patch --no-typescript --oxlint && oxlint --config .oxlintrc.effect.json --deny-warnings src",
+    "lint": "oxlint app src && effect-tsgo patch --no-typescript --oxlint && oxlint --config .oxlintrc.effect.json --deny-warnings src",
     "test:boundaries": "node --test tests/wishlist.test.mjs"
   },
   "dependencies": {

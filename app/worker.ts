@@ -1,7 +1,7 @@
 import { Effect } from 'effect'
 
-import { owner, type AccessSettings } from './access.ts'
-import { handle, assets } from './handler.ts'
+import { type AccessSettings, owner } from './access.ts'
+import { assets, handle } from './handler.ts'
 import type { Db } from './storage.ts'
 interface Bindings extends AccessSettings {
   DB: Db

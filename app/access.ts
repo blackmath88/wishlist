@@ -1,3 +1,4 @@
+import { Clock, Effect } from 'effect'
 interface Key extends JsonWebKey {
   kid: string
 }
@@ -25,10 +26,11 @@ export async function owner(req: Request, env: AccessSettings) {
   try {
     const parts = token.split('.')
     if (parts.length !== 3 || token.length > 16384) return false
-    const [header, payload, sig] = parts as [string, string, string]
+    const [header, payload, sig] = parts
+    if (!header || !payload || !sig) return false
     const h = JSON.parse(new TextDecoder().decode(bytes(header))),
       p = JSON.parse(new TextDecoder().decode(bytes(payload)))
-    const now = Date.now() / 1000
+    const now = (await Effect.runPromise(Clock.currentTimeMillis)) / 1000
     if (
       h.alg !== 'RS256' ||
       typeof h.kid !== 'string' ||
@@ -49,7 +51,7 @@ export async function owner(req: Request, env: AccessSettings) {
         signal: AbortSignal.timeout(5000),
       })
       if (!r.ok) return false
-      const { keys: values } = (await r.json()) as { keys: Key[] }
+      const { keys: values }: { keys: Key[] } = await r.json()
       keys = { keys: values, until: now + 300 }
       cache.set(issuer, keys)
     }

@@ -1,8 +1,8 @@
 import { Effect } from 'effect'
 import { renderToString } from 'foldkit/experimental/server'
-import type { HtmlBuilder, Html } from 'foldkit/html'
+import type { Html, HtmlBuilder } from 'foldkit/html'
 
-import { blank, categories, type Draft, type Wish } from './domain.ts'
+import { type Draft, type Wish, blank, categories } from './domain.ts'
 
 export interface Page {
   mode: 'owner' | 'family' | 'editor' | 'share' | 'error'
@@ -84,7 +84,7 @@ function document(page: Page, h: HtmlBuilder<never>) {
           [a('id', 'copy'), a('type', 'button'), c('button')],
           ['Link kopieren'],
         ),
-        h.p([a('id', 'copied'), a('role', 'status')], []),
+        h.p([a('id', 'copied'), a('role', 'status')]),
       )
     else if (page.hasShare)
       body.push(
@@ -289,7 +289,8 @@ function document(page: Page, h: HtmlBuilder<never>) {
                   } as const
                 )[w.category]
               : w.image
-          return h.article(
+          return h.keyed('article')(
+            w.id,
             [],
             [
               ...(w.photo || name !== 'Keins'

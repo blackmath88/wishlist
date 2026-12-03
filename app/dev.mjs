@@ -1,11 +1,11 @@
 import { Effect } from 'effect'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
-import { readFile, mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import http from 'node:http'
 import { DatabaseSync } from 'node:sqlite'
 
 import { seeds } from './domain.ts'
-import { handle, assets } from './handler.ts'
+import { assets, handle } from './handler.ts'
 const dir = new URL('../.local/', import.meta.url)
 await mkdir(dir, { mode: 0o700, recursive: true })
 const db = new DatabaseSync(new URL('wishlist.sqlite', dir))
@@ -14,7 +14,7 @@ db.exec('CREATE TABLE IF NOT EXISTS local_setup(id INTEGER PRIMARY KEY)')
 if (!db.prepare('SELECT 1 FROM local_setup WHERE id=1').get()) {
   db.exec('BEGIN')
   try {
-    for (const { id, archived, ...data } of seeds)
+    for (const { id, archived: _archived, ...data } of seeds)
       db.prepare('INSERT INTO wishes(id,data) VALUES (?,?)').run(
         id,
         JSON.stringify(data),
@@ -34,7 +34,7 @@ const bind = (sql, args = []) => ({
 const store = { prepare: sql => bind(sql) }
 const port = Number(process.env.WISHLIST_PORT ?? 4336),
   origin = 'http://127.0.0.1:' + port
-let ticket = randomBytes(32).toString('hex')
+const login = { ticket: randomBytes(32).toString('hex') }
 const cookie = randomBytes(32).toString('hex')
 const equal = (a, b) =>
   a?.length === b.length &&
@@ -54,10 +54,10 @@ const server = http.createServer(async (req, res) => {
     if (
       req.method === 'GET' &&
       url.pathname === '/local/signin' &&
-      ticket &&
-      equal(url.searchParams.get('ticket'), ticket)
+      login.ticket &&
+      equal(url.searchParams.get('ticket'), login.ticket)
     ) {
-      ticket = ''
+      login.ticket = ''
       res
         .writeHead(303, {
           location: '/owner',
@@ -103,7 +103,7 @@ const server = http.createServer(async (req, res) => {
 server.listen(port, '127.0.0.1', async () => {
   await writeFile(
     new URL('owner-link.txt', dir),
-    origin + '/local/signin?ticket=' + ticket + '\n',
+    origin + '/local/signin?ticket=' + login.ticket + '\n',
     { mode: 0o600 },
   )
   console.log(
