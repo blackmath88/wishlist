@@ -9,3 +9,15 @@ Status: scaffold locally created; no new GitHub repository, Cloudflare deploymen
 - Next: publish as a GitHub template after review, then test the Blackboard vertical slice.
 
 For later tasks, record selected source URLs/versions, what changed, actual checks, approval status and next steps here.
+
+## Wishlist briefing — 2026-12-03
+
+Current repository is blackmath88/wishlist, public, with the inherited starter present. The older status above describes template provenance, not verification of this wishlist app.
+
+Added:
+- docs/WISHLIST-BUILD-01.md: product/design direction, three owner-provided seed wishes, Effect/Foldkit architecture, durable sharing and acceptance criteria.
+- docs/HAPPIER-ANTIGRAVITY-PROMPT.md: executable manager handoff for the existing Happier/Antigravity integration.
+
+Inspected the actual wishlist AGENTS.md, package.json and this handoff, plus Foldkit studio README, AGENTS, FOLDKIT conventions, design contract, taste ledger, architecture and identity CSS. Source blob IDs are in the build brief. Initial repository-search size metadata reported zero; direct contents inspection established the starter already exists.
+
+This step creates documentation only. No app code, local test run, rendered UI, Antigravity session or cloud deployment is claimed. Product prices/giftability remain owner-provided and unverified; GDS lookup was inaccessible. Deployment target/account/cost still requires the concrete final decision after implementation. Next action: run the saved prompt in Happier to manage the Antigravity build.
