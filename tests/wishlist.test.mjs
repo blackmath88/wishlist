@@ -1,0 +1,207 @@
+import { Effect } from 'effect'
+import assert from 'node:assert/strict'
+import { readFileSync, mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import test from 'node:test'
+
+import { owner } from '../app/access.ts'
+import { blank, validate } from '../app/domain.ts'
+import { handle } from '../app/handler.ts'
+
+const dir = mkdtempSync(join(tmpdir(), 'wunschki-test-')),
+  path = join(dir, 'test.sqlite')
+function open() {
+  const db = new DatabaseSync(path)
+  db.exec(readFileSync(new URL('../app/schema.sql', import.meta.url), 'utf8'))
+  const bind = (sql, args = []) => ({
+    bind: (...v) => bind(sql, v),
+    first: async () => db.prepare(sql).get(...args),
+    all: async () => ({ results: db.prepare(sql).all(...args) }),
+    run: async () => db.prepare(sql).run(...args),
+  })
+  return { prepare: sql => bind(sql), close: () => db.close() }
+}
+const origin = 'https://wishlist.test'
+test('independent owner and recipient requests, durable changes and revocation', async () => {
+  let db = open()
+  const call = (path, authorized, method = 'GET', data, headers = {}) =>
+    Effect.runPromise(
+      handle(
+        new Request(origin + path, {
+          method,
+          headers: { origin, ...headers },
+          ...(data ? { body: new URLSearchParams(data) } : {}),
+        }),
+        db,
+        async () => authorized,
+      ),
+    )
+  assert.equal((await call('/owner', false)).status, 403)
+  assert.equal(
+    (await call('/owner/new', false, 'POST', { title: 'Fake' })).status,
+    403,
+  )
+  assert.equal(
+    (
+      await call('/owner/share/rotate', true, 'POST', undefined, {
+        origin: 'https://elsewhere.test',
+      })
+    ).status,
+    403,
+  )
+  const draft = {
+    ...blank,
+    title: 'Tea set',
+    note: '<strong>Safe</strong>',
+    price: '29',
+  }
+  const post = await call('/owner/new', true, 'POST', draft)
+  assert.equal(post.status, 303)
+  db.close()
+  db = open()
+  const manage = await (await call('/owner', true)).text()
+  assert.match(manage, /Tea set/)
+  assert.match(manage, /&lt;strong&gt;Safe&lt;\/strong&gt;/)
+  const id = manage.match(/\/owner\/edit\/([a-f0-9-]+)/)[1]
+  const rotate = async () => {
+    const r = await call('/owner/share/rotate', true, 'POST')
+    assert.equal(r.status, 200)
+    return (await r.text()).match(/\/s\/[a-f0-9]{64}/)[0]
+  }
+  const link = await rotate()
+  const family = await call(link, false)
+  assert.equal(family.status, 200)
+  assert.equal(family.headers.get('referrer-policy'), 'no-referrer')
+  const html = await family.text()
+  assert.match(html, /Tea set/)
+  assert.doesNotMatch(html, /\/owner|Archivieren|Bearbeiten|Wunsch hinzufügen/)
+  assert.equal((await call(link, false, 'POST')).status, 405)
+  assert.equal(
+    (await call('/owner/edit/' + id, false, 'POST', draft)).status,
+    403,
+  )
+  const changed = await call('/owner/edit/' + id, true, 'POST', {
+    ...draft,
+    price: '35',
+  })
+  assert.equal(changed.status, 303)
+  assert.match(await (await call(link, false)).text(), /35.00/)
+  const invalid = await call('/owner/edit/' + id, true, 'POST', {
+    ...draft,
+    price: 'oops',
+  })
+  assert.equal(invalid.status, 422)
+  assert.match(await invalid.text(), /oops/)
+  await call('/owner/archive/' + id, true, 'POST')
+  assert.doesNotMatch(await (await call(link, false)).text(), /Tea set/)
+  await call('/owner/restore/' + id, true, 'POST')
+  assert.match(await (await call(link, false)).text(), /Tea set/)
+  const next = await rotate()
+  assert.equal((await call(link, false)).status, 404)
+  await call('/owner/share/revoke', true, 'POST')
+  assert.equal((await call(next, false)).status, 404)
+  assert.equal((await call('/owner/delete/' + id, true, 'POST')).status, 404)
+  await call('/owner/archive/' + id, true, 'POST')
+  await call('/owner/delete/' + id, true, 'POST')
+  assert.doesNotMatch(
+    await (await call('/owner?archiv=1', true)).text(),
+    /Tea set/,
+  )
+  db.close()
+})
+test('unsafe links and money fail; link-only captures derive a title', () => {
+  for (const provider of [
+    'javascript:alert(1)',
+    'data:text/html,Hi',
+    'https://a:b@example.test',
+    'https://example.test/cart',
+  ])
+    assert.throws(() => validate({ ...blank, title: 'Gift', provider }))
+  assert.equal(
+    validate({ ...blank, provider: 'https://example.test/item' }).title,
+    'example.test',
+  )
+  assert.throws(() => validate({ ...blank, title: 'Gift', price: '-5' }))
+})
+test('cloud owner access fails closed on missing settings, email-only or malformed assertions', async () => {
+  const env = {
+    ACCESS_TEAM: 'sample',
+    ACCESS_AUD: 'sample-aud',
+    OWNER_EMAIL: 'test@example.test',
+  }
+  for (const headers of [
+    {},
+    { 'cf-access-authenticated-user-email': 'test@example.test' },
+    { 'Cf-Access-Jwt-Assertion': 'invalid' },
+  ])
+    assert.equal(await owner(new Request(origin, { headers }), env), false)
+  assert.equal(await owner(new Request(origin), {}), false)
+})
+
+test('signed business owner succeeds and incorrect signature, audience or expiry fail', async t => {
+  const env = {
+    ACCESS_TEAM: 'wunschki-test',
+    ACCESS_AUD: 'test-wishlist',
+    OWNER_EMAIL: 'owner@example.test',
+  }
+  const pair = await crypto.subtle.generateKey(
+    {
+      name: 'RSASSA-PKCS1-v1_5',
+      modulusLength: 2048,
+      publicExponent: new Uint8Array([1, 0, 1]),
+      hash: 'SHA-256',
+    },
+    true,
+    ['sign', 'verify'],
+  )
+  const jwk = {
+    ...(await crypto.subtle.exportKey('jwk', pair.publicKey)),
+    kid: 'fixture-key',
+  }
+  const fetch = t.mock.method(globalThis, 'fetch', async url => {
+    assert.equal(
+      url,
+      'https://wunschki-test.cloudflareaccess.com/cdn-cgi/access/certs',
+    )
+    return Response.json({ keys: [jwk] })
+  })
+  const encode = o => Buffer.from(JSON.stringify(o)).toString('base64url')
+  const positive = {
+    iss: 'https://wunschki-test.cloudflareaccess.com',
+    aud: [env.ACCESS_AUD],
+    email: env.OWNER_EMAIL,
+    exp: Date.now() / 1000 + 300,
+  }
+  async function sign(claims) {
+    const data = encode({ alg: 'RS256', kid: jwk.kid }) + '.' + encode(claims)
+    const sig = await crypto.subtle.sign(
+      'RSASSA-PKCS1-v1_5',
+      pair.privateKey,
+      new TextEncoder().encode(data),
+    )
+    return data + '.' + Buffer.from(sig).toString('base64url')
+  }
+  const check = token =>
+    owner(
+      new Request(origin, { headers: { 'Cf-Access-Jwt-Assertion': token } }),
+      env,
+    )
+  assert.equal(await check(await sign(positive)), true)
+  assert.equal(
+    await check(await sign({ ...positive, email: 'other@example.test' })),
+    false,
+  )
+  assert.equal(await check(await sign({ ...positive, aud: ['other'] })), false)
+  assert.equal(
+    await check(await sign({ ...positive, exp: Date.now() / 1000 - 1 })),
+    false,
+  )
+  const valid = await sign(positive)
+  assert.equal(
+    await check(valid.slice(0, valid.lastIndexOf('.') + 1) + 'AA'),
+    false,
+  )
+  assert.equal(fetch.mock.callCount(), 1)
+})
