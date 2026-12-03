@@ -1,0 +1,6 @@
+CREATE TABLE IF NOT EXISTS wishes(seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, data TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS sharing(id INTEGER PRIMARY KEY CHECK (id=1), hash TEXT NOT NULL);
+
+INSERT OR IGNORE INTO wishes (id,data) VALUES ('espresso','{"title":"GDS.FM Espressotässli","category":"Sachen","note":"Für einen guten Espresso und ein bisschen GDS im Alltag.","provider":"https://gds.fm/news/die-espressotassli-sind-da","price":"","currency":"CHF","cadence":"einmalig","buying":"Preis und Verfügbarkeit bitte beim Anbieter prüfen.","favorite":true,"image":"Kategorie"}');
+INSERT OR IGNORE INTO wishes (id,data) VALUES ('yoga','{"title":"B.YOGA Basel Gutschein","category":"Erlebnisse","note":"Zeit für Bewegung, Ruhe und einen freien Kopf.","provider":"","price":"270","currency":"CHF","cadence":"einmalig","buying":"Richtwert für das INDIGO 10-Class Pack. Einlösbarkeit als Gutschein bitte mit B.YOGA klären.","favorite":false,"image":"Kategorie"}');
+INSERT OR IGNORE INTO wishes (id,data) VALUES ('cloud','{"title":"Cloudflare-Abo","category":"Digitales","note":"Für meine kleinen Apps und Experimente im Netz.","provider":"","price":"5","currency":"USD","cadence":"Monat","buying":"Eigene Schätzung. Beitrag zu meinen Hosting-Kosten; Plan und Dauer noch klären.","favorite":false,"image":"Kategorie"}');

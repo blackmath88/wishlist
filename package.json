@@ -1,21 +1,22 @@
 {
-  "name": "effect-foldkit-alchemy-template",
+  "name": "wuenschki",
   "private": true,
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
-    "preview": "vite preview",
-    "infra:dev": "alchemy dev",
-    "infra:deploy": "node scripts/confirm-deploy.mjs && alchemy deploy",
+    "dev": "node app/dev.mjs",
+    "build": "esbuild app/worker.ts --bundle --platform=browser --target=es2022 --format=esm --minify --outfile=dist/worker.js",
+    "preview": "node app/dev.mjs",
+    "infra:dev": "node app/dev.mjs",
+    "infra:deploy": "node scripts/confirm-deploy.mjs && node scripts/cloud-handoff.mjs",
     "refs": "python3 scripts/references.py list",
     "refs:check": "python3 scripts/references.py check",
     "typecheck": "tsc --noEmit",
     "format": "oxfmt",
-    "test": "vitest run",
+    "test": "vitest run && node --test tests/wishlist.test.mjs",
     "test:infra-guard": "node --test tests/deploy-gate.test.mjs",
-    "lint": "oxlint src && effect-tsgo patch --no-typescript --oxlint && oxlint --config .oxlintrc.effect.json --deny-warnings src"
+    "lint": "oxlint app src && effect-tsgo patch --no-typescript --oxlint && oxlint --config .oxlintrc.effect.json --deny-warnings src",
+    "test:boundaries": "node --test tests/wishlist.test.mjs"
   },
   "dependencies": {
     "@effect/platform-browser": "4.1.4",
@@ -42,6 +43,7 @@
     "tailwindcss": "^4.3.3",
     "typescript": "^7.0.2",
     "vite": "^8.3.1",
-    "vitest": "^5.0.2"
+    "vitest": "^5.0.2",
+    "esbuild": "0.28.2"
   }
 }
