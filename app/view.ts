@@ -25,6 +25,15 @@ export const responseHeaders = {
   'Content-Security-Policy':
     "default-src 'none'; style-src 'self'; img-src 'self' data:; script-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
 }
+// Owner documents submit same-origin forms. Under `no-referrer` Chromium sends
+// `Origin: null` on those POSTs and the exact-Origin write check rejects them,
+// so owner pages use `same-origin` (no referrer ever leaves the origin). Family
+// and error pages keep `no-referrer` because their URL carries the share token.
+const ownerModes: ReadonlyArray<Page['mode']> = ['owner', 'editor', 'share']
+export const headersFor = (mode: Page['mode']) =>
+  ownerModes.includes(mode)
+    ? { ...responseHeaders, 'Referrer-Policy': 'same-origin' }
+    : responseHeaders
 function document(page: Page, h: HtmlBuilder<never>) {
   const a = h.Attribute,
     c = h.Class
@@ -122,6 +131,20 @@ function document(page: Page, h: HtmlBuilder<never>) {
           ]),
         ],
       )
+    // Notes allow 600 characters, so they get a multi-line field.
+    const area = (key: 'note' | 'buying', label: string) =>
+      h.label(
+        [],
+        [
+          label,
+          h.textarea([
+            a('name', key),
+            a('rows', '3'),
+            a('maxlength', '600'),
+            h.Value(d[key]),
+          ]),
+        ],
+      )
     const options = (
       key: keyof Draft,
       label: string,
@@ -155,7 +178,7 @@ function document(page: Page, h: HtmlBuilder<never>) {
         [
           field('title', 'Titel'),
           field('provider', 'Anbieterlink (optional)'),
-          field('note', 'Warum ich mir das wünsche'),
+          area('note', 'Warum ich mir das wünsche'),
           options('category', 'Kategorie', categories),
           h.div(
             [c('money')],
@@ -165,7 +188,7 @@ function document(page: Page, h: HtmlBuilder<never>) {
               options('cadence', 'Rhythmus', ['einmalig', 'Monat']),
             ],
           ),
-          field('buying', 'Gut zu wissen'),
+          area('buying', 'Gut zu wissen'),
           h.label(
             [],
             [
@@ -425,7 +448,7 @@ export function render(page: Page, status = 200) {
             '</head><body>' +
             r.html +
             '</body></html>',
-          { status, headers: responseHeaders },
+          { status, headers: headersFor(page.mode) },
         ),
     ),
   )

@@ -4,9 +4,11 @@ From the repository root, run `npm ci`, then `npm run dev` with Node 24.2+ or 26
 
 The public page is rendered on request by Foldkit's pinned static server renderer. That produces an editorial collection with semantic HTML and native category links, disclosure controls and provider links. The authenticated editor uses the same Foldkit renderer, standard forms and Effect request handlers. Submitted values survive validation failures. Images can be small uploaded JPEGs or PNGs, independently drawn category illustrations, or omitted. No merchant images or third-party scripts are fetched. A failed clipboard write selects the family link for manual copying.
 
-The Worker authorizes owner requests through a signed Cloudflare Access assertion. Owner writes require an exact Origin. Family URLs grant read access to active wishes only. The database stores a SHA-256 digest of a random 256-bit bearer. Only its creation response contains the full link. Rotating or revoking replaces the prior digest. Pages use no-store, no-referrer and noindex headers. Cloud providers and reverse proxies can still retain the requested path in operational logs. Protect those logs and avoid analytics that capture full URLs.
+The Worker authorizes owner requests through a signed Cloudflare Access assertion. Owner writes require an exact Origin. Family URLs grant read access to active wishes only. The database stores a SHA-256 digest of a random 256-bit bearer. Only its creation response contains the full link. Rotating or revoking replaces the prior digest. Pages use no-store and noindex headers. Family and error pages send no referrer. Owner pages use a same-origin referrer policy, so browsers send the exact Origin the write check needs. Cloud providers and reverse proxies can still retain the requested path in operational logs. Protect those logs and avoid analytics that capture full URLs.
 
 ## Cloudflare handoff
+
+Step-by-step deployment, with the resources that would be new, is in [DEPLOY.md](DEPLOY.md).
 
 The prepared target is one Worker, one D1 database and the supplied static assets. Neither a Cloudflare account, zone, domain nor spend is selected. Cost and available allowances are unknown. Production deployment requires separate approval.
 
