@@ -257,6 +257,158 @@ test('uploaded PNG survives a family read and an owner may remove it', async () 
   db.close()
 })
 
+test('family share is read-only: no mutation affordance, every write rejected even when carrying the share token', async () => {
+  const db = open()
+  const call = (path, authorized, method = 'GET', data, headers = {}) =>
+    Effect.runPromise(
+      handle(
+        new Request(origin + path, {
+          method,
+          headers: { origin, ...headers },
+          ...(data ? { body: new URLSearchParams(data) } : {}),
+        }),
+        db,
+        async () => authorized,
+      ),
+    )
+  const snapshot = async () =>
+    JSON.stringify([
+      (
+        await db
+          .prepare('SELECT id,data,archived FROM wishes ORDER BY seq')
+          .all()
+      ).results,
+      await db.prepare('SELECT hash FROM sharing').all(),
+    ])
+  assert.equal(
+    (await call('/owner/new', true, 'POST', { ...blank, title: 'Kerze' }))
+      .status,
+    303,
+  )
+  const id = (await (await call('/owner', true)).text()).match(
+    /\/owner\/edit\/([a-f0-9-]+)/,
+  )[1]
+  const link = (
+    await (await call('/owner/share/rotate', true, 'POST')).text()
+  ).match(/\/s\/[a-f0-9]{64}/)[0]
+  const token = link.slice(3)
+
+  // The rendered family page offers no write path at all.
+  for (const path of [link, link + '?kategorie=Sachen']) {
+    const html = await (await call(path, false)).text()
+    assert.match(html, /Kerze/)
+    assert.doesNotMatch(
+      html,
+      /<form|method="post"|\/owner|<input|<textarea|<select/i,
+    )
+  }
+
+  const before = await snapshot()
+  // Non-GET methods on the share path itself.
+  for (const method of ['POST', 'PUT', 'PATCH', 'DELETE'])
+    assert.equal((await call(link, false, method, { title: 'x' })).status, 405)
+  // Nothing hangs below the share path.
+  for (const suffix of ['/edit', '/new', '/archive/' + id, '/share/revoke'])
+    assert.equal(
+      (await call(link + suffix, false, 'POST', { title: 'x' })).status,
+      404,
+    )
+  // Every owner mutation route, unauthenticated but presenting the token
+  // in every place a confused handler could read it.
+  const carriers = [
+    {},
+    { referer: origin + link },
+    { cookie: 'wunschki=' + token },
+    { authorization: 'Bearer ' + token },
+  ]
+  const writes = [
+    '/owner/new',
+    '/owner/edit/' + id,
+    '/owner/archive/' + id,
+    '/owner/restore/' + id,
+    '/owner/delete/' + id,
+    '/owner/share/rotate',
+    '/owner/share/revoke',
+  ]
+  for (const path of writes)
+    for (const headers of carriers)
+      for (const q of ['', '?token=' + token, '?s=' + token]) {
+        const r = await call(
+          path + q,
+          false,
+          'POST',
+          { ...blank, title: 'Hijack', token },
+          headers,
+        )
+        assert.equal(r.status, 403, path + q + ' ' + JSON.stringify(headers))
+      }
+  // Owner reads are also closed to a share-token holder.
+  for (const path of [
+    '/owner',
+    '/owner/share',
+    '/owner/new',
+    '/owner/edit/' + id,
+  ])
+    assert.equal(
+      (await call(path, false, 'GET', undefined, { referer: origin + link }))
+        .status,
+      403,
+    )
+  assert.equal(await snapshot(), before)
+  assert.equal((await call(link, false)).status, 200)
+  db.close()
+})
+
+test('revocation: a revoked or replaced share link stops resolving and is never resurrected', async () => {
+  const db = open()
+  const call = (path, authorized, method = 'GET') =>
+    Effect.runPromise(
+      handle(
+        new Request(origin + path, { method, headers: { origin } }),
+        db,
+        async () => authorized,
+      ),
+    )
+  const rotate = async () =>
+    (await (await call('/owner/share/rotate', true, 'POST')).text()).match(
+      /\/s\/[a-f0-9]{64}/,
+    )[0]
+  const revoke = async () =>
+    assert.equal((await call('/owner/share/revoke', true, 'POST')).status, 303)
+  const resolves = async link => (await call(link, false)).status
+
+  const first = await rotate()
+  assert.equal(await resolves(first), 200)
+  await revoke()
+  for (const path of [first, first + '?kategorie=Sachen']) {
+    const r = await call(path, false)
+    assert.equal(r.status, 404)
+    const html = await r.text()
+    assert.match(html, /Dieser Link ist nicht verfügbar/)
+    assert.doesNotMatch(html, /<article/)
+  }
+  // The owner page reports no active link after revocation.
+  assert.doesNotMatch(
+    await (await call('/owner/share', true)).text(),
+    /Ein Familienlink ist aktiv/,
+  )
+  // Revoking twice is harmless; the stored digest is empty and nothing matches it.
+  await revoke()
+  assert.equal(await resolves(first), 404)
+  assert.equal(await resolves('/s/' + '0'.repeat(64)), 404)
+  // A new link works, the revoked one stays dead, and replacement kills the predecessor.
+  const second = await rotate()
+  assert.equal(await resolves(second), 200)
+  assert.equal(await resolves(first), 404)
+  const third = await rotate()
+  assert.equal(await resolves(second), 404)
+  assert.equal(await resolves(third), 200)
+  assert.equal(await resolves(third.toUpperCase().replace('/S/', '/s/')), 404)
+  await revoke()
+  assert.equal(await resolves(third), 404)
+  db.close()
+})
+
 test('owner documents allow same-origin form posts; token-bearing pages send no referrer', async () => {
   const db = open()
   const call = (path, authorized, method = 'GET', headers = { origin }) =>
