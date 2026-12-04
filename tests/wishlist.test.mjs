@@ -256,3 +256,45 @@ test('uploaded PNG survives a family read and an owner may remove it', async () 
   assert.equal((await write('/owner/edit/' + row.id, form)).status, 422)
   db.close()
 })
+
+test('owner documents allow same-origin form posts; token-bearing pages send no referrer', async () => {
+  const db = open()
+  const call = (path, authorized, method = 'GET', headers = { origin }) =>
+    Effect.runPromise(
+      handle(
+        new Request(origin + path, { method, headers }),
+        db,
+        async () => authorized,
+      ),
+    )
+  // Chromium sends `Origin: null` on form POSTs from a `no-referrer` document,
+  // which the exact-Origin check rejects. Owner pages therefore use `same-origin`.
+  for (const path of ['/owner', '/owner/new', '/owner/share'])
+    assert.equal(
+      (await call(path, true)).headers.get('referrer-policy'),
+      'same-origin',
+    )
+  assert.equal(
+    (await call('/owner/share/rotate', true, 'POST')).headers.get(
+      'referrer-policy',
+    ),
+    'same-origin',
+  )
+  assert.equal(
+    (await call('/owner/share/rotate', true, 'POST', { origin: 'null' }))
+      .status,
+    403,
+  )
+  const link = (
+    await (await call('/owner/share/rotate', true, 'POST')).text()
+  ).match(/\/s\/[a-f0-9]{64}/)[0]
+  assert.equal(
+    (await call(link, false)).headers.get('referrer-policy'),
+    'no-referrer',
+  )
+  assert.equal(
+    (await call('/s/' + 'f'.repeat(64), false)).headers.get('referrer-policy'),
+    'no-referrer',
+  )
+  db.close()
+})

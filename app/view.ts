@@ -25,6 +25,15 @@ export const responseHeaders = {
   'Content-Security-Policy':
     "default-src 'none'; style-src 'self'; img-src 'self' data:; script-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
 }
+// Owner documents submit same-origin forms. Under `no-referrer` Chromium sends
+// `Origin: null` on those POSTs and the exact-Origin write check rejects them,
+// so owner pages use `same-origin` (no referrer ever leaves the origin). Family
+// and error pages keep `no-referrer` because their URL carries the share token.
+const ownerModes: ReadonlyArray<Page['mode']> = ['owner', 'editor', 'share']
+export const headersFor = (mode: Page['mode']) =>
+  ownerModes.includes(mode)
+    ? { ...responseHeaders, 'Referrer-Policy': 'same-origin' }
+    : responseHeaders
 function document(page: Page, h: HtmlBuilder<never>) {
   const a = h.Attribute,
     c = h.Class
@@ -425,7 +434,7 @@ export function render(page: Page, status = 200) {
             '</head><body>' +
             r.html +
             '</body></html>',
-          { status, headers: responseHeaders },
+          { status, headers: headersFor(page.mode) },
         ),
     ),
   )
