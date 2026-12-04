@@ -131,6 +131,20 @@ function document(page: Page, h: HtmlBuilder<never>) {
           ]),
         ],
       )
+    // Notes allow 600 characters, so they get a multi-line field.
+    const area = (key: 'note' | 'buying', label: string) =>
+      h.label(
+        [],
+        [
+          label,
+          h.textarea([
+            a('name', key),
+            a('rows', '3'),
+            a('maxlength', '600'),
+            h.Value(d[key]),
+          ]),
+        ],
+      )
     const options = (
       key: keyof Draft,
       label: string,
@@ -164,7 +178,7 @@ function document(page: Page, h: HtmlBuilder<never>) {
         [
           field('title', 'Titel'),
           field('provider', 'Anbieterlink (optional)'),
-          field('note', 'Warum ich mir das wünsche'),
+          area('note', 'Warum ich mir das wünsche'),
           options('category', 'Kategorie', categories),
           h.div(
             [c('money')],
@@ -174,7 +188,7 @@ function document(page: Page, h: HtmlBuilder<never>) {
               options('cadence', 'Rhythmus', ['einmalig', 'Monat']),
             ],
           ),
-          field('buying', 'Gut zu wissen'),
+          area('buying', 'Gut zu wissen'),
           h.label(
             [],
             [
