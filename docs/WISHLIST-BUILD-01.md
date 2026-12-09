@@ -1,3 +1,5 @@
+> Historical brief, superseded by issue #3 and docs/WISHLIST.md for storage, public access, naming and deployment. Do not execute its former provisioning or sharing plan.
+
 # Wishlist — morning build brief
 
 Date: 2026-12-03. Status: proposed product and implementation brief; no application implementation or deployment claimed by this document.

@@ -1,3 +1,5 @@
+> Historical brief, superseded by issue #3 and docs/WISHLIST.md for storage, public access, naming and deployment. Do not execute its former provisioning or sharing plan.
+
 # Happier prompt — manage Antigravity to build Wünschli
 
 Paste the prompt below into your Happier manager session.
