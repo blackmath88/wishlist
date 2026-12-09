@@ -1,92 +1,44 @@
-# Deploying Wünschki to Cloudflare
+# Deploy wishlist
 
-Status: **instructions only.** Nothing described here has been created or deployed. Every step that touches a Cloudflare account needs the owner's explicit approval first (see `AGENTS.md`). The repository's `npm run infra:deploy` shortcut intentionally stops at a handoff message. It does not deploy.
+Status: prepared, not deployed. Follow the current acceptance receipt in HANDOFF.md. Issue #3 requires review of publishable gift data, account, owner identity, credential method and free-tier constraints before provisioning. The requested hostname is `wishlist.bridge-work.ai`; no paid add-ons are authorized.
 
-## What gets deployed
+## Exact release shape
 
-| Piece | Source in repo | Role |
-| --- | --- | --- |
-| Worker `wuenschki` | `app/worker.ts` (bundles `app/handler.ts`, `app/view.ts`, `app/access.ts`, `app/storage.ts`, `app/domain.ts`) | Renders every page server-side with Foldkit. Checks the Access JWT on `/owner*` and serves `/s/<token>` read-only. |
-| Static assets | `public/` (`wishlist.css`, `share.js`, `art/*.svg`) | Served through the `ASSETS` binding, allowlisted in `app/handler.ts` |
-| D1 database `wuenschki` | `migrations/0001_wishlist.sql` | The `wishes` and `sharing` tables, seeded with the three example wishes from the brief |
-| Config template | `wrangler.example.jsonc` → ignored `wrangler.jsonc` | Worker name, D1 binding `DB`, assets binding, Access variables. Sets `workers_dev` and `preview_urls` to false and turns observability off. |
+- One Worker named `wishlist`, source `app/worker.ts`, with static assets from `public/`.
+- Custom domain `wishlist.bridge-work.ai`, with `workers_dev` and preview URLs disabled.
+- One Access application protecting `/owner` and `/owner/*` for all methods, with an Allow policy for the exact approved owner email. Public `/` and static assets must remain outside Access.
+- Public repository `blackmath88/wishlist`, dedicated `wishlist-data` branch, `data/wishlist.json`. Only data lives on that branch; no workflows, application build or deploy loop. Do not bypass repository rules or branch protection.
+- Worker secret `GITHUB_TOKEN`: dedicated, expiring fine-grained token restricted to this repository, Contents read/write (metadata read is implicit). Do not reuse the developer's broad GitHub login. Never paste the token into chat or command arguments. A GitHub App installation token is usable only with a separately arranged secure renewal process.
+- No database, object storage, queues, scheduled jobs, analytics, paid inference or paid plan upgrade.
 
-No KV, R2, Queues, Durable Objects, secrets or paid add-ons are used. Uploaded photos are stored inline in D1 as data URLs of 96 KB or less.
+## Commissioning
 
-## Cloudflare resources: existing vs. new
+1. On Node 24, `npm ci`; run typecheck, lint, test, test:infra-guard, test:browser, build. Wrangler is pinned in package-lock.json. `npm audit` should be reviewed.
+2. Authenticate locally with `npx wrangler login`, then `npx wrangler whoami`. Confirm the account containing the `bridge-work.ai` zone and its current plan. Confirm Zero Trust organization and available free Access seats. Authentication credentials must stay local.
+3. Review the exact `data/wishlist.json` contents with the owner. Current bootstrap is empty; do not silently reintroduce the older personal seeds. Confirm whether the existing three wishes and personal notes are approved. The original brief remains public historical evidence, not new publication authorization.
+4. Prepare a data-only branch at the approved application release: create `wishlist-data` with only the approved `data/wishlist.json`. Check repository/branch rules first. If contents writes are prohibited, agree on a permitted data branch; do not disable protections to make the adapter work.
+5. Copy `wrangler.example.jsonc` to ignored `wrangler.jsonc`. Set the approved account ID, `ACCESS_TEAM`, application `ACCESS_AUD`, exact `OWNER_EMAIL`, repository and data branch. Create the Access application/policy described above; validate both `/owner` and nested paths.
+6. Create the dedicated GitHub credential with the owner, then use `npx wrangler secret put GITHUB_TOKEN` to enter it privately. Never commit `.dev.vars`, a secret export or a filled secret in configuration. Record expiration/reminder with the owner, not the token.
+7. Run `npx wrangler deploy --dry-run`. Review final account, domain, resources, public content, credential scope and plan. Obtain any still-required final approval against that concrete release.
+8. Deploy with `WISHLIST_DEPLOY_APPROVED=wishlist.bridge-work.ai npm run infra:deploy`. The local guard verifies the selected identity configuration and exact domain, and blocks CI. Do not use temporary preview accounts or the removed starter stack.
+9. Record the source commit and Worker deployment/version ID. Test the real URL as below before calling it complete.
 
-The repository alone cannot show what the account already holds. Nothing in the repo references a real account, zone, database ID or Access application. `HANDOFF.md` records that no Cloudflare deployment or provisioning has happened. Before approving, the owner should confirm the left column with read-only commands such as `wrangler whoami`, `wrangler d1 list` and the Zero Trust dashboard.
+## Live acceptance
 
-| Resource | Needed | Status as far as the repo shows |
-| --- | --- | --- |
-| Cloudflare account | yes | **Unselected.** No account ID anywhere in the repo. |
-| Zone, i.e. a domain on Cloudflare | yes, for a custom domain. Access cannot protect a `workers.dev` URL that is disabled. | **Unselected.** Possibly an existing zone the owner already has. To confirm. |
-| Custom domain or route, e.g. `wunsch.<zone>` | yes | **NEW** |
-| Worker `wuenschki` | yes | **NEW** |
-| D1 database `wuenschki` | yes | **NEW**. `database_id` is `REPLACE_WITH_APPROVED_DATABASE_ID`. |
-| Zero Trust organisation (team domain `<team>.cloudflareaccess.com`) | yes | **Unknown.** It may already exist on the account. If not, **NEW** on the Zero Trust Free plan. |
-| Access application for `<host>/owner*` plus an Allow policy for the owner email | yes | **NEW** |
-| Alchemy stack `Cloudflare.Website.Foldkit('Web')` in `alchemy.run.ts` | **no** | Inherited from the starter and never deployed. **Do not deploy it.** It would create a separate static site that has no D1 and no Access. |
-| Wrangler CLI | yes (tooling) | **Not a dependency** of this repo. Use a pinned `npx wrangler@<version>` (owner decision). |
+- In a clean browser, root is HTTP 200 with the intended cards, loaded illustrations, filters and copy control; no login or owner controls. Inspect at 1440, 390 and 320 px.
+- Root POST/PUT/PATCH/DELETE are 405; old share paths are 404; owner without an Access session is blocked/redirected. No broad Access policy may cover root.
+- Sign in as the approved owner. Create an explicitly public temporary test wish, edit it, open an independent browser and see it, archive/restore it, then remove it (history persists). Confirm each data commit changes only the JSON branch and does not deploy code.
+- Two editor tabs: save one, then the stale one must show 409 with draft retained. Reload before retrying. Cross-origin and unauthorized writes remain rejected.
+- Compare production JSON with the intended data; verify no secret in HTML/assets/config/source. Confirm token is a Worker secret. Revisit token expiry and quota monitoring without adding a paid service.
 
-Cost: the Worker bundle is about 0.76 MB minified, and D1 and Access are used at personal scale. That should fit the Workers Free, D1 free and Zero Trust Free allowances, but none of this has been checked against the actual account or plan.
+## Cost and operational limits
 
-## Steps (after approval)
+Cloudflare's Workers Free documentation (checked 2026-12-09) lists 100,000 requests/day and 10 ms CPU/invocation; static assets are free/unlimited. Actual rendering CPU and account plan still need live verification. Access Free availability/seats must be checked in the selected account. No assertion that this account is already free is made. GitHub Contents API has its own credential-dependent primary and secondary rate limits. One fresh read per page is appropriate for a small personal audience; quota exhaustion returns unavailable, not stale or silently lost edits.
 
-0. **Local gate.** Run all of these on Node 24.2+. `npm ci` fails on Node 22's npm because of lockfile peer resolution.
-   ```sh
-   npm ci
-   npm run typecheck && npm run lint && npm test && npm run test:infra-guard && npm run build
-   ```
-1. **Select the account and confirm what exists** (read-only):
-   ```sh
-   npx wrangler@<pinned> login
-   npx wrangler@<pinned> whoami
-   npx wrangler@<pinned> d1 list
-   ```
-2. **Create the D1 database** (NEW, modifies the account):
-   ```sh
-   npx wrangler@<pinned> d1 create wuenschki
-   ```
-   Put the printed `database_id` into `wrangler.jsonc`.
-3. **Prepare config.** Run `cp wrangler.example.jsonc wrangler.jsonc`. The file is gitignored, so never commit it. Then set:
-   - `d1_databases[0].database_id`
-   - `vars.ACCESS_TEAM`: the team slug only, for example `acme` for `acme.cloudflareaccess.com`. It must match `^[a-z0-9-]{1,63}$`.
-   - `vars.ACCESS_AUD`: the Access application's AUD tag (from step 5. You can fill it in after creating the app.)
-   - `vars.OWNER_EMAIL`: the exact owner identity Access will assert
-   - a `routes` entry with `{ "pattern": "wunsch.<zone>", "custom_domain": true }`
-   - Leave `workers_dev: false`, `preview_urls: false` and `observability.enabled: false` as they are. Logs would capture `/s/<token>` URLs.
-4. **Review, then apply the migration** (modifies the selected D1):
-   ```sh
-   npx wrangler@<pinned> d1 migrations apply wuenschki --local    # optional dry run in local mode
-   npx wrangler@<pinned> d1 migrations apply wuenschki --remote
-   ```
-   This creates both tables and inserts the three example wishes, which stay editable. `INSERT OR IGNORE` makes a re-run harmless.
-5. **Set up Cloudflare Access** in the Zero Trust dashboard (NEW):
-   - Create a self-hosted application for `wunsch.<zone>`, path `owner`. Make sure it covers `/owner` and `/owner/*` for all methods, including POST.
-   - Policy: Allow, include, Emails = owner email only. Session duration as preferred.
-   - Do **not** cover `/s/*`, `/wishlist.css`, `/share.js` or `/art/*`. Family links must stay reachable without login.
-   - Copy the application's AUD tag into `vars.ACCESS_AUD`.
-6. **Deploy the Worker** (NEW, public once routed):
-   ```sh
-   npm run build                       # sanity check of the bundle
-   npx wrangler@<pinned> deploy        # uses wrangler.jsonc, main = app/worker.ts
-   ```
-7. **Acceptance on the real domain:**
-   - `https://wunsch.<zone>/owner` redirects to Access login. After signing in as the owner, the collection loads.
-   - Creating, editing, archiving, restoring and deleting all succeed. A 403 here means a missing or wrong `Origin`. Owner pages must send `Referrer-Policy: same-origin`.
-   - **Teilen → Familienlink erstellen.** Open the link in a private window with no Access session. The list renders with no edit controls.
-   - `curl -X POST https://wunsch.<zone>/s/<token>` returns 405. `curl -X POST https://wunsch.<zone>/owner/new` without Access is blocked by Access or returns 403.
-   - Replace the link, and the old one returns 404. Deactivate the link, and the current one returns 404.
-   - A signed-in but different email gets 403 from the Worker even if the Access policy was misconfigured.
+Sources: https://developers.cloudflare.com/workers/platform/pricing/ ; https://docs.github.com/en/rest/repos/contents ; https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api
 
 ## Rollback
 
-- Take the site offline: remove the custom-domain route, or run `wrangler delete wuenschki`. The D1 data stays.
-- Kill all family links immediately: **Teilen → Familienlink deaktivieren**. Or, without the UI, run `wrangler d1 execute wuenschki --remote --command "UPDATE sharing SET hash=''"`.
+Record the deployment/version ID before each later release. Use `npx wrangler rollback <previous-version-id>` to restore the previous application version; keep Access policy and secrets in place. For a bad data edit, restore the last known good JSON via a new conditional Contents commit against the current SHA. Never force-push the data branch or overwrite someone else's intervening work. App rollback does not roll back data.
 
-## Security notes for the operator
-
-- Family URLs are bearer secrets. Only a SHA-256 digest is stored. Keep Workers observability and Logpush off, or scrub paths. Avoid analytics that record full URLs.
-- Owner pages use `Referrer-Policy: same-origin`, which browsers need in order to send a real `Origin` on form POSTs. Family and error pages use `no-referrer`. All pages are `private, no-store` and `noindex`, with a strict CSP.
-- The Worker verifies the Access JWT itself: RS256 signature against `<team>.cloudflareaccess.com/cdn-cgi/access/certs`, plus `iss`, `aud`, `exp`, `nbf` and the email. A misconfigured Access policy alone therefore does not open the editor.
+For the initial launch with no prior Worker version, remove the custom-domain route to take the site offline. Do not remove Access while leaving owner routes exposed. Taking the site offline or deleting wishes does not make already committed repository data private. If a credential leaks, revoke/rotate it and replace the Worker secret; rewriting visible content is not credential revocation.

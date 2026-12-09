@@ -329,3 +329,7 @@ nav,
     scroll-behavior: auto !important;
   }
 }
+
+#copied:empty {
+  display: none;
+}

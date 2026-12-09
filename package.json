@@ -1,5 +1,5 @@
 {
-  "name": "wuenschki",
+  "name": "wishlist",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -8,42 +8,34 @@
     "build": "esbuild app/worker.ts --bundle --platform=browser --target=es2022 --format=esm --minify --outfile=dist/worker.js",
     "preview": "node app/dev.mjs",
     "infra:dev": "node app/dev.mjs",
-    "infra:deploy": "node scripts/confirm-deploy.mjs && node scripts/cloud-handoff.mjs",
+    "infra:deploy": "node scripts/confirm-deploy.mjs && wrangler deploy",
     "refs": "python3 scripts/references.py list",
     "refs:check": "python3 scripts/references.py check",
     "typecheck": "tsc --noEmit",
     "format": "oxfmt",
-    "test": "vitest run && node --test tests/wishlist.test.mjs",
-    "test:infra-guard": "node --test tests/deploy-gate.test.mjs",
-    "lint": "oxlint app src && effect-tsgo patch --no-typescript --oxlint && oxlint --config .oxlintrc.effect.json --deny-warnings src",
-    "test:boundaries": "node --test tests/wishlist.test.mjs"
+    "test": "node --test --test-isolation=none tests/*.test.mjs",
+    "test:infra-guard": "node --test --test-isolation=none tests/deploy-gate.test.mjs",
+    "lint": "oxlint app tests",
+    "test:boundaries": "node --test --test-isolation=none tests/wishlist.test.mjs",
+    "deploy:check": "wrangler deploy --dry-run",
+    "test:browser": "node tests/browser.mjs"
   },
   "dependencies": {
     "@effect/platform-browser": "4.1.4",
-    "@foldkit/ui": "0.170.0",
     "effect": "4.1.4",
     "foldkit": "0.170.0"
   },
   "devDependencies": {
-    "@alchemy.run/cloudflare": "2.0.0-beta.87",
-    "@alchemy.run/frontend-frameworks": "2.0.0-beta.87",
-    "@effect/platform-bun": "4.1.4",
-    "@effect/platform-node": "4.1.4",
-    "@effect/tsgo": "0.50.0",
-    "@foldkit/devtools": "0.170.0",
     "@foldkit/oxlint-plugin": "0.15.4",
-    "@foldkit/vite-plugin": "0.29.0",
-    "@tailwindcss/vite": "^4.3.3",
+    "@playwright/test": "1.58.2",
     "@types/node": "24.19.2",
-    "alchemy": "2.0.0-beta.87",
-    "happy-dom": "^20.14.5",
-    "oxfmt": "^0.66.0",
+    "esbuild": "0.28.2",
+    "oxfmt": "0.82.0",
     "oxlint": "1.85.0",
-    "oxlint-tsgolint": "7.0.2003",
-    "tailwindcss": "^4.3.3",
-    "typescript": "^7.0.2",
-    "vite": "^8.3.1",
-    "vitest": "^5.0.2",
-    "esbuild": "0.28.2"
+    "typescript": "7.0.2",
+    "wrangler": "4.172.1"
+  },
+  "engines": {
+    "node": "24.x"
   }
 }

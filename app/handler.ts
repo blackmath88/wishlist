@@ -1,15 +1,9 @@
 import { Effect } from 'effect'
 
 import { type Draft, blank, categories, validate } from './domain.ts'
-import { type Db, storage } from './storage.ts'
+import { StorageError, type Store } from './storage.ts'
 import { render, responseHeaders } from './view.ts'
 
-const hex = (buffer: ArrayBuffer | Uint8Array) =>
-  Array.from(new Uint8Array(buffer), n => n.toString(16).padStart(2, '0')).join(
-    '',
-  )
-const digest = async (text: string) =>
-  hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))
 export const assets = new Set([
   '/wishlist.css',
   '/share.js',
@@ -20,190 +14,207 @@ export const assets = new Set([
 const redirect = (path: string) =>
   new Response(null, {
     status: 303,
-    headers: {
-      Location: path,
-      'Cache-Control': 'no-store',
-      'Referrer-Policy': 'no-referrer',
-    },
+    headers: { Location: path, 'Cache-Control': 'no-store' },
   })
-const deny = (status: number) =>
-  new Response('Zugriff nicht möglich.', {
+const deny = (status: number, message = 'Zugriff nicht möglich.') =>
+  new Response(message, {
     status,
     headers: {
       ...responseHeaders,
       'Content-Type': 'text/plain; charset=utf-8',
+      ...(status === 503 ? { 'Retry-After': '60' } : {}),
     },
   })
+async function formData(request: Request) {
+  const contentType = request.headers.get('content-type') ?? ''
+  if (
+    !contentType.startsWith('application/x-www-form-urlencoded') &&
+    !contentType.startsWith('multipart/form-data;')
+  )
+    throw new StorageError(415)
+  const reader = request.body?.getReader()
+  if (!reader) throw new StorageError(400)
+  const bytes = new Uint8Array(16384)
+  let size = 0
+  while (true) {
+    const chunk = await reader.read()
+    if (chunk.done) break
+    if (size + chunk.value.length > bytes.length) {
+      await reader.cancel()
+      throw new StorageError(413)
+    }
+    bytes.set(chunk.value, size)
+    size += chunk.value.length
+  }
+  const form = await new Response(bytes.slice(0, size), {
+    headers: { 'content-type': contentType },
+  }).formData()
+  if (
+    [...form.values()].some(value => typeof value !== 'string') ||
+    form.has('photo')
+  )
+    throw new StorageError(415)
+  return form
+}
 export function handle(
   request: Request,
-  db: Db,
+  store: Store,
   authorized: () => Promise<boolean>,
 ) {
-  return Effect.gen(function* () {
-    const url = new URL(request.url),
-      path = url.pathname,
-      store = storage(db),
-      method = request.method
-    const category = url.searchParams.get('kategorie') || ''
-    if (category && !categories.some(c => c === category)) return deny(400)
-    const share = /^\/s\/([0-9a-f]{64})$/.exec(path)
-    if (share) {
-      if (method !== 'GET') return deny(405)
-      if (
-        (yield* store.hash()) !==
-        (yield* Effect.promise(() => digest(share[1]!)))
-      )
-        return yield* render({ mode: 'error' }, 404)
-      return yield* render({
-        mode: 'family',
-        wishes: yield* store.list(),
-        category,
-        base: path,
-      })
-    }
-    if (path === '/') return redirect('/owner')
-    if (!/^\/owner(?:\/|$)/.test(path))
-      return yield* render({ mode: 'error' }, 404)
-    if (!(yield* Effect.promise(authorized))) return deny(403)
-    if (method === 'POST' && request.headers.get('origin') !== url.origin)
-      return deny(403)
-    if (path === '/owner' && method === 'GET') {
-      const archive = url.searchParams.get('archiv') === '1'
-      return yield* render({
-        mode: 'owner',
-        wishes: yield* store.list(archive),
-        category,
-        archive,
-        ...(url.searchParams.has('gespeichert')
-          ? { notice: 'Gespeichert.' }
-          : {}),
-      })
-    }
-    if (path === '/owner/share' && method === 'GET')
-      return yield* render({ mode: 'share', hasShare: !!(yield* store.hash()) })
-    if (path === '/owner/share/rotate' && method === 'POST') {
-      const token = hex(crypto.getRandomValues(new Uint8Array(32)))
-      yield* store.setHash(yield* Effect.promise(() => digest(token)))
-      return yield* render({
-        mode: 'share',
-        hasShare: true,
-        shareUrl: url.origin + '/s/' + token,
-      })
-    }
-    if (path === '/owner/share/revoke' && method === 'POST') {
-      yield* store.setHash('')
-      return redirect('/owner/share')
-    }
-    const route =
-      /^\/owner\/(edit|archive|restore|delete)\/([a-z0-9-]{1,64})$/.exec(path)
-    const id = route?.[2],
-      op = route?.[1]
-    const existing = id ? yield* store.get(id) : null
-    if (id && !existing) return deny(404)
-    const editor = path === '/owner/new' || op === 'edit'
-    if (editor && method === 'GET')
-      return yield* render({
-        mode: 'editor',
-        draft: existing ?? blank,
-        ...(id ? { id } : {}),
-      })
-    if (editor && method === 'POST') {
-      const contentType = request.headers.get('content-type') ?? ''
-      if (
-        !contentType.startsWith('application/x-www-form-urlencoded') &&
-        !contentType.startsWith('multipart/form-data;')
-      )
-        return deny(415)
-      if (Number(request.headers.get('content-length')) > 118000)
-        return deny(413)
-      const reader = request.body?.getReader()
-      if (!reader) return deny(400)
-      const bytes = new Uint8Array(118000)
-      let size = 0
-      while (true) {
-        const chunk = yield* Effect.promise(() => reader.read())
-        if (chunk.done) break
-        if (size + chunk.value.length > bytes.length) {
-          yield* Effect.promise(() => reader.cancel())
-          return deny(413)
+  return Effect.tryPromise({
+    try: async () => {
+      const url = new URL(request.url),
+        path = url.pathname,
+        method = request.method
+      const category = url.searchParams.get('kategorie') || ''
+      if (category && !categories.some(c => c === category)) return deny(400)
+      if (path === '/') {
+        if (method !== 'GET') return deny(405)
+        const { data } = await store.read()
+        return Effect.runPromise(
+          render({
+            mode: 'public',
+            wishes: data.wishes
+              .filter(w => !w.archived)
+              .sort((a, b) => Number(b.favorite) - Number(a.favorite)),
+            category,
+            base: '/',
+            shareUrl: url.origin + '/',
+          }),
+        )
+      }
+      if (!/^\/owner(?:\/|$)/.test(path))
+        return Effect.runPromise(render({ mode: 'error' }, 404))
+      if (!(await authorized())) return deny(403)
+      if (!['GET', 'POST'].includes(method)) return deny(405)
+      if (method === 'POST' && request.headers.get('origin') !== url.origin)
+        return deny(403)
+      const route =
+        /^\/owner\/(edit|archive|restore|delete)\/([a-z0-9-]{1,64})$/.exec(path)
+      const id = route?.[2],
+        op = route?.[1]
+      const editor = path === '/owner/new' || op === 'edit'
+      if (path !== '/owner' && !route && !editor) return deny(404)
+      const snapshot = await store.read(),
+        { data, revision } = snapshot
+      const existing = data.wishes.find(w => w.id === id)
+      if (id && !existing) return deny(404)
+      if (path === '/owner' && method === 'GET') {
+        const archive = url.searchParams.get('archiv') === '1'
+        return Effect.runPromise(
+          render({
+            mode: 'owner',
+            wishes: data.wishes
+              .filter(w => w.archived === archive)
+              .sort((a, b) => Number(b.favorite) - Number(a.favorite)),
+            category,
+            archive,
+            revision,
+            ...(url.searchParams.has('gespeichert')
+              ? { notice: 'Gespeichert.' }
+              : {}),
+          }),
+        )
+      }
+      if (editor && method === 'GET')
+        return Effect.runPromise(
+          render({
+            mode: 'editor',
+            draft: existing ?? blank,
+            revision,
+            ...(id ? { id } : {}),
+          }),
+        )
+      if (method !== 'POST') return deny(404)
+      const form = await formData(request)
+      const expected = String(form.get('revision') ?? '')
+      const conflict = expected !== revision
+      if (editor) {
+        const raw = Object.fromEntries(
+          Object.keys(blank).map(k => [
+            k,
+            k === 'favorite' ? form.has(k) : String(form.get(k) ?? ''),
+          ]),
+        )
+        let draft: Draft
+        try {
+          draft = validate(raw)
+        } catch {
+          return Effect.runPromise(
+            render(
+              {
+                mode: 'editor',
+                draft: { ...blank, ...raw },
+                revision: expected,
+                ...(id ? { id } : {}),
+                notice:
+                  'Bitte Titel, Preis und öffentlichen Anbieterlink prüfen.',
+              },
+              422,
+            ),
+          )
         }
-        bytes.set(chunk.value, size)
-        size += chunk.value.length
+        try {
+          if (conflict) throw new StorageError(409)
+          const wishes = id
+            ? data.wishes.map(w =>
+                w.id === id ? { ...draft, id, archived: w.archived } : w,
+              )
+            : [
+                ...data.wishes,
+                { ...draft, id: crypto.randomUUID(), archived: false },
+              ]
+          await store.write({ version: 1, wishes }, expected)
+        } catch (error) {
+          const failure =
+            error instanceof StorageError ? error : new StorageError()
+          return Effect.runPromise(
+            render(
+              {
+                mode: 'editor',
+                draft,
+                revision: expected,
+                ...(id ? { id } : {}),
+                notice: failure.message,
+              },
+              failure.status,
+            ),
+          )
+        }
+        return redirect('/owner?gespeichert=1')
       }
-      const form = yield* Effect.promise(() =>
-        new Response(bytes.slice(0, size), {
-          headers: { 'content-type': contentType },
-        }).formData(),
-      )
-      const raw = Object.fromEntries(
-        Object.keys(blank).map(k => [
-          k,
-          k === 'favorite' ? form.has(k) : String(form.get(k) ?? ''),
-        ]),
-      )
-      let draft: Draft
-      try {
-        const photo = form.get('photo')
-        if (photo && typeof photo !== 'string' && photo.size) {
-          if (photo.size > 96 * 1024)
-            throw Error('Bitte ein Bild unter 96 KB wählen.')
-          const b = new Uint8Array(
-            yield* Effect.promise(() => photo.arrayBuffer()),
-          )
-          const png = [137, 80, 78, 71, 13, 10, 26, 10].every(
-            (v, i) => b[i] === v,
-          )
-          const jpeg = b[0] === 255 && b[1] === 216 && b[2] === 255
-          if (!png && !jpeg)
-            throw Error('Bitte ein JPEG- oder PNG-Bild wählen.')
-          let binary = ''
-          for (const value of b) binary += String.fromCharCode(value)
-          raw.photo =
-            'data:image/' + (png ? 'png' : 'jpeg') + ';base64,' + btoa(binary)
-        } else if (existing?.photo && !form.has('removePhoto'))
-          raw.photo = existing.photo
-        draft = validate(raw)
-      } catch (e) {
-        const notice =
-          e instanceof Error && !e.message.includes('Expected')
-            ? e.message.slice(0, 180)
-            : 'Bitte die Eingaben prüfen.'
-        return yield* render(
-          {
-            mode: 'editor',
-            draft: { ...blank, ...raw },
-            ...(id ? { id } : {}),
-            notice,
-          },
-          422,
+      if (conflict) throw new StorageError(409)
+      if (
+        id &&
+        existing &&
+        (op === 'archive' ||
+          op === 'restore' ||
+          (op === 'delete' && existing.archived))
+      ) {
+        const wishes =
+          op === 'delete'
+            ? data.wishes.filter(w => w.id !== id)
+            : data.wishes.map(w =>
+                w.id === id ? { ...w, archived: op === 'archive' } : w,
+              )
+        await store.write({ version: 1, wishes }, expected)
+        return redirect(
+          '/owner?gespeichert=1' + (op === 'delete' ? '&archiv=1' : ''),
         )
       }
-      const save = id
-        ? store.edit(id, draft)
-        : store.add(crypto.randomUUID(), draft)
-      const saved = yield* Effect.result(save)
-      if (saved._tag === 'Failure')
-        return yield* render(
-          {
-            mode: 'editor',
-            draft,
-            ...(id ? { id } : {}),
-            notice: 'Speichern fehlgeschlagen. Bitte erneut versuchen.',
-          },
-          503,
-        )
-      return redirect('/owner?gespeichert=1')
-    }
-    if (id && existing && method === 'POST') {
-      if (op === 'archive' || op === 'restore') {
-        yield* store.archive(id, op === 'archive')
-        return redirect('/owner')
-      }
-      if (op === 'delete' && existing.archived) {
-        yield* store.remove(id)
-        return redirect('/owner?archiv=1')
-      }
-    }
-    return deny(404)
-  }).pipe(Effect.catchCause(() => Effect.succeed(deny(503))))
+      return deny(404)
+    },
+    catch: error => error,
+  }).pipe(
+    Effect.catch(error =>
+      Effect.succeed(
+        deny(
+          error instanceof StorageError ? error.status : 503,
+          error instanceof StorageError
+            ? error.message
+            : new StorageError().message,
+        ),
+      ),
+    ),
+  )
 }

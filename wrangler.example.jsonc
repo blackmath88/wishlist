@@ -1,8 +1,18 @@
 {
- "name":"wuenschki","main":"app/worker.ts","compatibility_date":"2026-11-01",
- "workers_dev":false,"preview_urls":false,
- "assets":{"directory":"./public","binding":"ASSETS","run_worker_first":true},
- "observability":{"enabled":false},
- "d1_databases":[{"binding":"DB","database_name":"wuenschki","database_id":"REPLACE_WITH_APPROVED_DATABASE_ID"}],
- "vars":{"ACCESS_TEAM":"REPLACE","ACCESS_AUD":"REPLACE","OWNER_EMAIL":"REPLACE"}
+  "name": "wishlist",
+  "main": "app/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "account_id": "REPLACE_WITH_APPROVED_ACCOUNT_ID",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "wishlist.bridge-work.ai", "custom_domain": true }],
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": true },
+  "observability": { "enabled": false },
+  "vars": {
+    "ACCESS_TEAM": "REPLACE",
+    "ACCESS_AUD": "REPLACE",
+    "OWNER_EMAIL": "REPLACE",
+    "DATA_REPOSITORY": "blackmath88/wishlist",
+    "DATA_BRANCH": "wishlist-data"
+  }
 }

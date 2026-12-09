@@ -1,7 +1,20 @@
-# Wünschki
+# wishlist
 
-Eine persönliche Wunschliste für Sachen, Erlebnisse und Digitales. Wünsche privat sammeln und eine lesbare Liste mit der Familie teilen.
+A public, personal gift wishlist with an authenticated owner editor. German UI, Effect validation and Foldkit server rendering; one Cloudflare Worker and repository-backed JSON.
 
-Run `npm ci` followed by `npm run dev` on Node 24.2 or newer. Open the local, one-use owner link in `.local/owner-link.txt`. The family link is generated under **Teilen**.
+On **Node 24**, run `npm ci` and `npm run dev`. Open `http://127.0.0.1:4336/` for the public collection; the one-use owner sign-in URL is in `.local/owner-link.txt`. Local edits update `data/wishlist.json` atomically and survive restarts. The initial list is empty until the owner approves public gift data.
 
-[Local and Cloudflare setup](docs/WUENSCHKI.md) · [Deployment steps](docs/DEPLOY.md) · [Product brief and example wishes](docs/WISHLIST-BUILD-01.md) · [Engineering handoff](docs/HANDOFF.md)
+Production target: **https://wishlist.bridge-work.ai/**. This is the intended address, not a claim that deployment has completed. `/owner` uses Cloudflare Access plus server-side signature/owner checks. Production edits commit to `data/wishlist.json` on the dedicated `wishlist-data` branch through GitHub Contents API, without rebuilding the site.
+
+```sh
+npm run typecheck
+npm run lint
+npm test
+npm run test:infra-guard
+npm run build
+npm run test:browser
+```
+
+Browser checks use installed Chromium (`CHROMIUM_PATH` overrides `/usr/bin/chromium`) and temporary synthetic data. Screenshots are saved under `.local/screenshots/`.
+
+See [application and data contract](docs/WISHLIST.md), [deployment and rollback](docs/DEPLOY.md), and [current acceptance evidence](docs/HANDOFF.md).

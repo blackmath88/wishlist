@@ -5,14 +5,14 @@ import type { Html, HtmlBuilder } from 'foldkit/html'
 import { type Draft, type Wish, blank, categories } from './domain.ts'
 
 export interface Page {
-  mode: 'owner' | 'family' | 'editor' | 'share' | 'error'
+  mode: 'owner' | 'public' | 'editor' | 'error'
   wishes?: readonly Wish[]
   draft?: Draft
   id?: string
   notice?: string
   archive?: boolean
   shareUrl?: string
-  hasShare?: boolean
+  revision?: string
   category?: string
   base?: string
 }
@@ -23,13 +23,13 @@ export const responseHeaders = {
   'X-Robots-Tag': 'noindex, nofollow',
   'X-Content-Type-Options': 'nosniff',
   'Content-Security-Policy':
-    "default-src 'none'; style-src 'self'; img-src 'self' data:; script-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+    "default-src 'none'; style-src 'self'; img-src 'self'; script-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
 }
 // Owner documents submit same-origin forms. Under `no-referrer` Chromium sends
 // `Origin: null` on those POSTs and the exact-Origin write check rejects them,
-// so owner pages use `same-origin` (no referrer ever leaves the origin). Family
-// and error pages keep `no-referrer` because their URL carries the share token.
-const ownerModes: ReadonlyArray<Page['mode']> = ['owner', 'editor', 'share']
+// so owner pages use `same-origin` (no referrer ever leaves the origin). Public
+// and error pages keep `no-referrer`.
+const ownerModes: ReadonlyArray<Page['mode']> = ['owner', 'editor']
 export const headersFor = (mode: Page['mode']) =>
   ownerModes.includes(mode)
     ? { ...responseHeaders, 'Referrer-Policy': 'same-origin' }
@@ -41,17 +41,23 @@ function document(page: Page, h: HtmlBuilder<never>) {
     h.a([a('href', path), c(cls)], [label])
   const submit = (title: string, cls = 'button') =>
     h.button([a('type', 'submit'), c(cls)], [title])
+  const revision = () =>
+    h.input([
+      a('type', 'hidden'),
+      a('name', 'revision'),
+      a('value', page.revision ?? ''),
+    ])
   const post = (path: string, label: string) =>
     h.form(
       [a('method', 'post'), a('action', path)],
-      [submit(label, 'text-button')],
+      [revision(), submit(label, 'text-button')],
     )
-  const nav = [h.span([c('brand')], ['✳ Wünschki'])]
-  if (page.mode === 'owner' || page.mode === 'editor' || page.mode === 'share')
+  const nav = [h.span([c('brand')], ['✳ wishlist'])]
+  if (page.mode === 'owner' || page.mode === 'editor')
     nav.push(
       h.nav(
         [a('aria-label', 'Verwaltung')],
-        [link('Sammlung', '/owner'), link('Teilen ↗', '/owner/share')],
+        [link('Sammlung', '/owner'), link('Ansehen ↗', '/')],
       ),
     )
   const body: Html[] = []
@@ -60,60 +66,8 @@ function document(page: Page, h: HtmlBuilder<never>) {
   if (page.mode === 'error') {
     body.push(
       h.h1([], ['Dieser Link ist nicht verfügbar.']),
-      h.p(
-        [],
-        ['Bitte die Person, die diese Liste teilt, um einen aktuellen Link.'],
-      ),
+      h.p([], [link('Zur Wunschliste', '/')]),
     )
-  } else if (page.mode === 'share') {
-    body.push(
-      link('← Zur Sammlung', '/owner'),
-      h.h1([], ['Liste teilen.']),
-      h.p(
-        [c('intro')],
-        [
-          'Wer den Link erhält, kann deine aktuellen Wünsche lesen. Dein Editor bleibt privat.',
-        ],
-      ),
-    )
-    if (page.shareUrl)
-      body.push(
-        h.label(
-          [],
-          [
-            'Familienlink',
-            h.input([
-              a('readonly', ''),
-              a('id', 'family-link'),
-              a('value', page.shareUrl),
-            ]),
-          ],
-        ),
-        h.button(
-          [a('id', 'copy'), a('type', 'button'), c('button')],
-          ['Link kopieren'],
-        ),
-        h.p([a('id', 'copied'), a('role', 'status')]),
-      )
-    else if (page.hasShare)
-      body.push(
-        h.p(
-          [],
-          [
-            'Ein Familienlink ist aktiv. Für einen neuen Link kannst du den bisherigen ersetzen.',
-          ],
-        ),
-      )
-    body.push(
-      post(
-        '/owner/share/rotate',
-        page.hasShare
-          ? 'Neuen Link erstellen (alten ersetzen)'
-          : 'Familienlink erstellen',
-      ),
-    )
-    if (page.hasShare)
-      body.push(post('/owner/share/revoke', 'Familienlink deaktivieren'))
   } else if (page.mode === 'editor') {
     const d = page.draft ?? blank
     const field = (key: keyof Draft, label: string) =>
@@ -176,6 +130,13 @@ function document(page: Page, h: HtmlBuilder<never>) {
           a('enctype', 'multipart/form-data'),
         ],
         [
+          revision(),
+          h.p(
+            [],
+            [
+              'Alle Angaben sind öffentlich, auch im Archiv und in der Git-Historie.',
+            ],
+          ),
           field('title', 'Titel'),
           field('provider', 'Anbieterlink (optional)'),
           area('note', 'Warum ich mir das wünsche'),
@@ -189,28 +150,6 @@ function document(page: Page, h: HtmlBuilder<never>) {
             ],
           ),
           area('buying', 'Gut zu wissen'),
-          h.label(
-            [],
-            [
-              'Eigenes Bild (JPEG oder PNG, bis 96 KB)',
-              h.input([
-                a('type', 'file'),
-                a('accept', 'image/jpeg,image/png'),
-                a('name', 'photo'),
-              ]),
-            ],
-          ),
-          ...(d.photo
-            ? [
-                h.label(
-                  [c('check')],
-                  [
-                    h.input([a('type', 'checkbox'), a('name', 'removePhoto')]),
-                    'Eigenes Bild entfernen',
-                  ],
-                ),
-              ]
-            : []),
           options('image', 'Illustration', [
             'Kategorie',
             'Tasse',
@@ -263,7 +202,23 @@ function document(page: Page, h: HtmlBuilder<never>) {
           ),
           ...(isOwner
             ? [link('+ Wunsch hinzufügen', '/owner/new', 'primary')]
-            : []),
+            : [
+                h.div(
+                  [],
+                  [
+                    h.button(
+                      [
+                        a('id', 'copy'),
+                        a('type', 'button'),
+                        a('data-url', page.shareUrl ?? ''),
+                        c('button'),
+                      ],
+                      ['Link kopieren'],
+                    ),
+                    h.p([a('id', 'copied'), a('role', 'status')]),
+                  ],
+                ),
+              ]),
         ],
       ),
     )
@@ -316,13 +271,10 @@ function document(page: Page, h: HtmlBuilder<never>) {
             w.id,
             [],
             [
-              ...(w.photo || name !== 'Keins'
+              ...(name !== 'Keins'
                 ? [
                     h.img([
-                      a(
-                        'src',
-                        w.photo || '/art/' + name.toLowerCase() + '.svg',
-                      ),
+                      a('src', '/art/' + name.toLowerCase() + '.svg'),
                       a('alt', ''),
                       a('width', '360'),
                       a('height', '200'),
@@ -397,9 +349,15 @@ function document(page: Page, h: HtmlBuilder<never>) {
                                     [],
                                     [
                                       h.summary([], ['Löschen']),
+                                      h.p(
+                                        [],
+                                        [
+                                          'Frühere Versionen bleiben in der öffentlichen Git-Historie.',
+                                        ],
+                                      ),
                                       post(
                                         '/owner/delete/' + w.id,
-                                        'Endgültig löschen',
+                                        'Aus der Liste löschen',
                                       ),
                                     ],
                                   ),
@@ -418,7 +376,7 @@ function document(page: Page, h: HtmlBuilder<never>) {
     )
   }
   return {
-    title: 'Wünschki · Was ich mir wünsche',
+    title: 'wishlist · Was ich mir wünsche',
     lang: 'de-CH',
     body: h.div(
       [],
@@ -427,7 +385,7 @@ function document(page: Page, h: HtmlBuilder<never>) {
         h.main([], body),
         h.footer(
           [],
-          ['Wünschki', h.span([], ['Eine persönliche Wunschliste'])],
+          ['wishlist', h.span([], ['Eine persönliche Wunschliste'])],
         ),
       ],
     ),
@@ -441,8 +399,8 @@ export function render(page: Page, status = 200) {
     Effect.map(
       r =>
         new Response(
-          '<!doctype html><html lang="de-CH"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wünschki · Was ich mir wünsche</title><link rel="stylesheet" href="/wishlist.css">' +
-            (page.mode === 'share'
+          '<!doctype html><html lang="de-CH"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>wishlist · Was ich mir wünsche</title><link rel="stylesheet" href="/wishlist.css">' +
+            (page.mode === 'public'
               ? '<script defer src="/share.js"></script>'
               : '') +
             '</head><body>' +

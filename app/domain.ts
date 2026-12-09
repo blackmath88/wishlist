@@ -12,7 +12,6 @@ export const contents = Schema.Struct({
   buying: Schema.String,
   favorite: Schema.Boolean,
   image: Schema.Literals(['Kategorie', 'Tasse', 'Bewegung', 'Wolke', 'Keins']),
-  photo: Schema.optional(Schema.String),
 })
 export type Draft = typeof contents.Type
 export type Wish = Draft & { id: string; archived: boolean }
@@ -29,13 +28,9 @@ export const blank: Draft = {
   image: 'Kategorie',
 }
 export function validate(value: unknown): Draft {
-  const draft = Schema.decodeUnknownSync(contents)(value)
-  if (
-    draft.photo &&
-    (!/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+=*$/.test(draft.photo) ||
-      draft.photo.length > 132000)
-  )
-    throw Error('Bitte ein kleines PNG- oder JPEG-Bild wählen.')
+  const draft = Schema.decodeUnknownSync(contents)(value, {
+    onExcessProperty: 'error',
+  })
   const { provider } = draft
   let url: URL | undefined
   if (provider) {
@@ -72,39 +67,3 @@ export function validate(value: unknown): Draft {
     throw Error('Bitte einen gültigen Preis eingeben.')
   return { ...draft, title, price: draft.price.replace(',', '.') }
 }
-export const seeds: Wish[] = [
-  {
-    ...blank,
-    id: 'espresso',
-    title: 'GDS.FM Espressotässli',
-    provider: 'https://gds.fm/news/die-espressotassli-sind-da',
-    note: 'Für einen guten Espresso und ein bisschen GDS im Alltag.',
-    buying: 'Preis und Verfügbarkeit bitte beim Anbieter prüfen.',
-    favorite: true,
-    archived: false,
-  },
-  {
-    ...blank,
-    id: 'yoga',
-    category: 'Erlebnisse',
-    title: 'B.YOGA Basel Gutschein',
-    price: '270',
-    note: 'Zeit für Bewegung, Ruhe und einen freien Kopf.',
-    buying:
-      'Richtwert für das INDIGO 10-Class Pack. Einlösbarkeit als Gutschein bitte mit B.YOGA klären.',
-    archived: false,
-  },
-  {
-    ...blank,
-    id: 'cloud',
-    category: 'Digitales',
-    title: 'Cloudflare-Abo',
-    currency: 'USD',
-    price: '5',
-    cadence: 'Monat',
-    note: 'Für meine kleinen Apps und Experimente im Netz.',
-    buying:
-      'Eigene Schätzung. Beitrag zu meinen Hosting-Kosten; Plan und Dauer noch klären.',
-    archived: false,
-  },
-]
