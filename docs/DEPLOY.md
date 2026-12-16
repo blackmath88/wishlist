@@ -1,44 +1,24 @@
-# Deploy wishlist
+# Family wishlist deployment
 
-Status: prepared, not deployed. Follow the current acceptance receipt in HANDOFF.md. Issue #3 requires review of publishable gift data, account, owner identity, credential method and free-tier constraints before provisioning. The requested hostname is `wishlist.bridge-work.ai`; no paid add-ons are authorized.
+Use Cloudflare Workers Builds with the production branch `main` only, root directory, Node 24, `npm run build` and `npx wrangler deploy`. Disable non-production branch builds so data edits never deploy. The tracked wrangler.jsonc supplies the Worker entry, public assets, PIN limiter and custom domain. Keep credentials out of this file. The historical example and manual guard are for a separate local configuration only. Never overwrite the checked-in config with account details.
 
-## Exact release shape
+1. Make blackmath88/wishlist private before storing wishes. Check the Cloudflare GitHub installation still has access. Prior public copies remain public. Keep the repo private. The Worker checks GitHub metadata before every data operation and fails closed if private is not true. The data branch wishlist-data starts with only data/wishlist.json. Do not put personal data on main.
+2. In Cloudflare Access create one self-hosted app for wishlist.bridge-work.ai/owner and its descendants. Allow your exact email only. Leave the root outside Access so the Worker can show the PIN form. Keep workers.dev and preview URLs off.
+3. Under Worker Settings → Variables and Secrets, add these runtime secrets, then deploy. Build-only variables are insufficient.
 
-- One Worker named `wishlist`, source `app/worker.ts`, with static assets from `public/`.
-- Custom domain `wishlist.bridge-work.ai`, with `workers_dev` and preview URLs disabled.
-- One Access application protecting `/owner` and `/owner/*` for all methods, with an Allow policy for the exact approved owner email. Public `/` and static assets must remain outside Access.
-- Public repository `blackmath88/wishlist`, dedicated `wishlist-data` branch, `data/wishlist.json`. Only data lives on that branch; no workflows, application build or deploy loop. Do not bypass repository rules or branch protection.
-- Worker secret `GITHUB_TOKEN`: dedicated, expiring fine-grained token restricted to this repository, Contents read/write (metadata read is implicit). Do not reuse the developer's broad GitHub login. Never paste the token into chat or command arguments. A GitHub App installation token is usable only with a separately arranged secure renewal process.
-- No database, object storage, queues, scheduled jobs, analytics, paid inference or paid plan upgrade.
+| Name | Value |
+| --- | --- |
+| FAMILY_PIN | Four digits, entered as text |
+| SESSION_SECRET | A new random key from a password manager or openssl rand -hex 32 |
+| GITHUB_TOKEN | Expiring fine-grained token restricted to blackmath88/wishlist, Contents read/write and default Metadata read. Set a renewal reminder. |
+| ACCESS_TEAM | Team slug before .cloudflareaccess.com |
+| ACCESS_AUD | Application audience tag of the owner Access app |
+| OWNER_EMAIL | Exact allowed email address |
 
-## Commissioning
+Keep the token out of logs and chat. Contents permission covers other branches too. Protect main against unintended changes. The family cookie is signed for 30 days. Change the signing secret to invalidate every session permanently. The shared limiter permits five submissions per minute per Cloudflare location, with approximate enforcement. This is casual privacy. Do not store sensitive information.
 
-1. On Node 24, `npm ci`; run typecheck, lint, test, test:infra-guard, test:browser, build. Wrangler is pinned in package-lock.json. `npm audit` should be reviewed.
-2. Authenticate locally with `npx wrangler login`, then `npx wrangler whoami`. Confirm the account containing the `bridge-work.ai` zone and its current plan. Confirm Zero Trust organization and available free Access seats. Authentication credentials must stay local.
-3. Review the exact `data/wishlist.json` contents with the owner. Current bootstrap is empty; do not silently reintroduce the older personal seeds. Confirm whether the existing three wishes and personal notes are approved. The original brief remains public historical evidence, not new publication authorization.
-4. Prepare a data-only branch at the approved application release: create `wishlist-data` with only the approved `data/wishlist.json`. Check repository/branch rules first. If contents writes are prohibited, agree on a permitted data branch; do not disable protections to make the adapter work.
-5. Copy `wrangler.example.jsonc` to ignored `wrangler.jsonc`. Set the approved account ID, `ACCESS_TEAM`, application `ACCESS_AUD`, exact `OWNER_EMAIL`, repository and data branch. Create the Access application/policy described above; validate both `/owner` and nested paths.
-6. Create the dedicated GitHub credential with the owner, then use `npx wrangler secret put GITHUB_TOKEN` to enter it privately. Never commit `.dev.vars`, a secret export or a filled secret in configuration. Record expiration/reminder with the owner, not the token.
-7. Run `npx wrangler deploy --dry-run`. Review final account, domain, resources, public content, credential scope and plan. Obtain any still-required final approval against that concrete release.
-8. Deploy with `WISHLIST_DEPLOY_APPROVED=wishlist.bridge-work.ai npm run infra:deploy`. The local guard verifies the selected identity configuration and exact domain, and blocks CI. Do not use temporary preview accounts or the removed starter stack.
-9. Record the source commit and Worker deployment/version ID. Test the real URL as below before calling it complete.
+## Acceptance and rollback
 
-## Live acceptance
+Run npm ci, npm run typecheck, npm run lint, npm test, npm run build and npm run deploy:check. With CHROMIUM_PATH pointing at Chromium, run npm run test:browser and node tests/family-browser.mjs. The latter uses the Worker with synthetic storage and rate limiter on loopback.
 
-- In a clean browser, root is HTTP 200 with the intended cards, loaded illustrations, filters and copy control; no login or owner controls. Inspect at 1440, 390 and 320 px.
-- Root POST/PUT/PATCH/DELETE are 405; old share paths are 404; owner without an Access session is blocked/redirected. No broad Access policy may cover root.
-- Sign in as the approved owner. Create an explicitly public temporary test wish, edit it, open an independent browser and see it, archive/restore it, then remove it (history persists). Confirm each data commit changes only the JSON branch and does not deploy code.
-- Two editor tabs: save one, then the stale one must show 409 with draft retained. Reload before retrying. Cross-origin and unauthorized writes remain rejected.
-- Compare production JSON with the intended data; verify no secret in HTML/assets/config/source. Confirm token is a Worker secret. Revisit token expiry and quota monitoring without adding a paid service.
-
-## Cost and operational limits
-
-Cloudflare's Workers Free documentation (checked 2026-12-09) lists 100,000 requests/day and 10 ms CPU/invocation; static assets are free/unlimited. Actual rendering CPU and account plan still need live verification. Access Free availability/seats must be checked in the selected account. No assertion that this account is already free is made. GitHub Contents API has its own credential-dependent primary and secondary rate limits. One fresh read per page is appropriate for a small personal audience; quota exhaustion returns unavailable, not stale or silently lost edits.
-
-Sources: https://developers.cloudflare.com/workers/platform/pricing/ ; https://docs.github.com/en/rest/repos/contents ; https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api
-
-## Rollback
-
-Record the deployment/version ID before each later release. Use `npx wrangler rollback <previous-version-id>` to restore the previous application version; keep Access policy and secrets in place. For a bad data edit, restore the last known good JSON via a new conditional Contents commit against the current SHA. Never force-push the data branch or overwrite someone else's intervening work. App rollback does not roll back data.
-
-For the initial launch with no prior Worker version, remove the custom-domain route to take the site offline. Do not remove Access while leaving owner routes exposed. Taking the site offline or deleting wishes does not make already committed repository data private. If a credential leaks, revoke/rotate it and replace the Worker secret; rewriting visible content is not credential revocation.
+Verify the deployed root in a fresh browser shows only the PIN screen. A wrong code must fail. Verify the right code opens the list, reload retains it and /owner requires Access. Sign in as owner, create one harmless test wish, verify it as family, then remove it. Check data commits land on wishlist-data only. If the app fails, restrict the whole hostname with Access before rollback. Earlier versions may serve the root publicly. Never revert to public storage.

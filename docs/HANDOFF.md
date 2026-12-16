@@ -1,4 +1,10 @@
-# Current handoff — issue #3, 2026-12-09
+# Family PIN release · 2026-12-16
+
+The current [deployment instructions](DEPLOY.md) supersede all public-root plans below. Added a signed family session, Worker rate limit, private repository check and tracked Wrangler config. Empty data branch initialized. Owner JWT checks remain independent.
+
+Node 24 local verification passed typecheck, lint, 23 tests, build, 37 existing browser checks and a separate 320px Chromium sign-in test with synthetic bindings. Wrangler 4.172.1 dry run resolved assets and PIN limiter. GitHub privacy change, runtime secrets, Access policy and live acceptance remain operator steps. No live deployment verified.
+
+# Historical handoff — issue #3, 2026-12-09
 
 Implementation and local acceptance complete on `codex/wishlist-launch`; production is **not deployed or verified**. The live/shareable goal remains open. This receipt supersedes the historical handoffs below.
 

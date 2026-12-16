@@ -134,7 +134,7 @@ function document(page: Page, h: HtmlBuilder<never>) {
           h.p(
             [],
             [
-              'Alle Angaben sind öffentlich, auch im Archiv und in der Git-Historie.',
+              'Wer den Code kennt, sieht alle aktiven Wünsche. Frühere Versionen bleiben in der Git-Historie.',
             ],
           ),
           field('title', 'Titel'),
@@ -352,7 +352,7 @@ function document(page: Page, h: HtmlBuilder<never>) {
                                       h.p(
                                         [],
                                         [
-                                          'Frühere Versionen bleiben in der öffentlichen Git-Historie.',
+                                          'Frühere Versionen bleiben in der Git-Historie.',
                                         ],
                                       ),
                                       post(
