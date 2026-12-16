@@ -1,32 +1,46 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
-import path from 'node:path'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
-
-const guard = path.join(path.dirname(fileURLToPath(import.meta.url)), '../scripts/confirm-deploy.mjs')
-const baseEnv = { ...process.env }
-delete baseEnv.ALCHEMY_STACK_NAME
-delete baseEnv.ALLOW_EXPERIMENTAL_DEPLOY
-delete baseEnv.CI
-
-const check = env => spawnSync(process.execPath, [guard], {
-  env: { ...baseEnv, ...env },
-  encoding: 'utf8',
-})
-
-test('cannot deploy without explicit permission', () => {
-  assert.equal(check({}).status, 1)
-})
-
-test('cannot use unchanged template name for deployment', () => {
-  assert.equal(check({ ALLOW_EXPERIMENTAL_DEPLOY: 'yes', ALCHEMY_STACK_NAME: 'effect-foldkit-alchemy-template' }).status, 1)
-})
-
-test('unique approved names pass the local guard but do not deploy', () => {
-  assert.equal(check({ ALLOW_EXPERIMENTAL_DEPLOY: 'yes', ALCHEMY_STACK_NAME: 'test-project-123' }).status, 0)
-})
-
-test('CI remains blocked even with explicit variables', () => {
-  assert.equal(check({ CI: 'true', ALLOW_EXPERIMENTAL_DEPLOY: 'yes', ALCHEMY_STACK_NAME: 'test-project-123' }).status, 1)
+const guard = new URL('../scripts/confirm-deploy.mjs', import.meta.url).pathname
+const config = {
+  name: 'wishlist',
+  account_id: 'account',
+  workers_dev: false,
+  preview_urls: false,
+  routes: [{ pattern: 'wishlist.bridge-work.ai', custom_domain: true }],
+  vars: {
+    DATA_REPOSITORY: 'blackmath88/wishlist',
+    DATA_BRANCH: 'wishlist-data',
+    ACCESS_TEAM: 'team',
+    ACCESS_AUD: 'aud',
+    OWNER_EMAIL: 'owner@example.test',
+  },
+}
+const run = (env = {}, value = config) => {
+  const cwd = mkdtempSync(join(tmpdir(), 'wishlist-guard-'))
+  writeFileSync(join(cwd, 'wrangler.jsonc'), JSON.stringify(value))
+  return spawnSync(process.execPath, [guard], { cwd, env, encoding: 'utf8' })
+    .status
+}
+test('no deployment without approval', () => assert.equal(run(), 1))
+test('approved complete config passes local gate only', () =>
+  assert.equal(run({ WISHLIST_DEPLOY_APPROVED: 'wishlist.bridge-work.ai' }), 0))
+test('CI deployment blocked', () =>
+  assert.equal(
+    run({ CI: 'true', WISHLIST_DEPLOY_APPROVED: 'wishlist.bridge-work.ai' }),
+    1,
+  ))
+test('missing identity, wrong route and inline credential blocked', () => {
+  for (const value of [
+    { ...config, account_id: '' },
+    { ...config, routes: [] },
+    { ...config, vars: { ...config.vars, GITHUB_TOKEN: 'synthetic' } },
+  ])
+    assert.equal(
+      run({ WISHLIST_DEPLOY_APPROVED: 'wishlist.bridge-work.ai' }, value),
+      1,
+    )
 })

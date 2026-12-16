@@ -11,7 +11,8 @@
     "exactOptionalPropertyTypes": true,
     "isolatedModules": true,
     "types": ["node"],
-    "noEmit": true
+    "noEmit": true,
+    "allowImportingTsExtensions": true
   },
-  "include": ["src/**/*", "alchemy.run.ts"]
+  "include": ["app/**/*.ts"]
 }
