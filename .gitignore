@@ -31,7 +31,6 @@ __pycache__/
 .claude/worktrees/
 
 .local/
-wrangler.jsonc
 
 .dev.vars
 .dev.vars.*

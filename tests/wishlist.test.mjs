@@ -19,10 +19,7 @@ test('unsafe links and money fail; link-only captures derive a title', () => {
     'https://example.test/cart',
   ])
     assert.throws(() => validate({ ...blank, title: 'Gift', provider }))
-  assert.equal(
-    validate({ ...blank, provider: 'https://example.test/item' }).title,
-    'example.test',
-  )
+  assert.equal(validate({ ...blank, provider: 'https://example.test/item' }).title, 'example.test')
   assert.throws(() => validate({ ...blank, title: 'Gift', price: '-5' }))
 })
 test('cloud owner access fails closed on missing settings, email-only or malformed assertions', async () => {
@@ -40,7 +37,7 @@ test('cloud owner access fails closed on missing settings, email-only or malform
   assert.equal(await owner(new Request(origin), {}), false)
 })
 
-test('signed business owner succeeds and incorrect signature, audience or expiry fail', async t => {
+test('signed business owner succeeds and incorrect signature, audience or expiry fail', async (t) => {
   const env = {
     ACCESS_TEAM: 'wishlist-test',
     ACCESS_AUD: 'test-wishlist',
@@ -60,14 +57,11 @@ test('signed business owner succeeds and incorrect signature, audience or expiry
     ...(await crypto.subtle.exportKey('jwk', pair.publicKey)),
     kid: 'fixture-key',
   }
-  const fetch = t.mock.method(globalThis, 'fetch', async url => {
-    assert.equal(
-      url,
-      'https://wishlist-test.cloudflareaccess.com/cdn-cgi/access/certs',
-    )
+  const fetch = t.mock.method(globalThis, 'fetch', async (url) => {
+    assert.equal(url, 'https://wishlist-test.cloudflareaccess.com/cdn-cgi/access/certs')
     return Response.json({ keys: [jwk] })
   })
-  const encode = o => Buffer.from(JSON.stringify(o)).toString('base64url')
+  const encode = (o) => Buffer.from(JSON.stringify(o)).toString('base64url')
   const positive = {
     iss: 'https://wishlist-test.cloudflareaccess.com',
     aud: [env.ACCESS_AUD],
@@ -83,16 +77,10 @@ test('signed business owner succeeds and incorrect signature, audience or expiry
     )
     return data + '.' + Buffer.from(sig).toString('base64url')
   }
-  const check = token =>
-    owner(
-      new Request(origin, { headers: { 'Cf-Access-Jwt-Assertion': token } }),
-      env,
-    )
+  const check = (token) =>
+    owner(new Request(origin, { headers: { 'Cf-Access-Jwt-Assertion': token } }), env)
   assert.equal(await check(await sign(positive)), true)
-  assert.equal(
-    await check(await sign({ ...positive, email: 'other@example.test' })),
-    false,
-  )
+  assert.equal(await check(await sign({ ...positive, email: 'other@example.test' })), false)
   assert.equal(await check(await sign({ ...positive, aud: ['other'] })), false)
   assert.equal(
     await check(
@@ -104,10 +92,7 @@ test('signed business owner succeeds and incorrect signature, audience or expiry
     false,
   )
   const valid = await sign(positive)
-  assert.equal(
-    await check(valid.slice(0, valid.lastIndexOf('.') + 1) + 'AA'),
-    false,
-  )
+  assert.equal(await check(valid.slice(0, valid.lastIndexOf('.') + 1) + 'AA'), false)
   assert.equal(fetch.mock.callCount(), 1)
 })
 
@@ -160,10 +145,7 @@ test('public root, authenticated CRUD survives reopen, archive/restore/delete, e
   const html = await response.text()
   assert.match(html, /Tea set/)
   assert.match(html, /&lt;strong&gt;safe/)
-  assert.doesNotMatch(
-    html,
-    /<form|<input|\/owner|revision|archived|GITHUB_TOKEN/,
-  )
+  assert.doesNotMatch(html, /<form|<input|\/owner|revision|archived|GITHUB_TOKEN/)
   assert.equal(
     (
       await post('/owner/edit/' + id, {
@@ -193,12 +175,9 @@ test('public mutations and unauthorized/cross-origin owner writes cannot change 
     assert.equal((await call('/', false, method)).status, 405)
   for (const route of [
     '/owner/new',
-    ...['edit', 'archive', 'restore', 'delete'].map(x => `/owner/${x}/${id}`),
+    ...['edit', 'archive', 'restore', 'delete'].map((x) => `/owner/${x}/${id}`),
   ]) {
-    assert.equal(
-      (await call(route, false, 'POST', { ...blank, title: 'No' })).status,
-      403,
-    )
+    assert.equal((await call(route, false, 'POST', { ...blank, title: 'No' })).status, 403)
     assert.equal(
       (
         await call(
@@ -212,15 +191,7 @@ test('public mutations and unauthorized/cross-origin owner writes cannot change 
       403,
     )
     assert.equal(
-      (
-        await call(
-          route,
-          true,
-          'POST',
-          { ...blank, title: 'No' },
-          { origin: 'null' },
-        )
-      ).status,
+      (await call(route, true, 'POST', { ...blank, title: 'No' }, { origin: 'null' })).status,
       403,
     )
   }
@@ -275,7 +246,7 @@ test('parallel local writers: one wins, one conflict, valid JSON remains', async
       snapshot.revision,
     ),
   ])
-  assert.equal(writes.filter(x => x.status === 'fulfilled').length, 1)
+  assert.equal(writes.filter((x) => x.status === 'fulfilled').length, 1)
   assert.equal((await store.read()).data.wishes.length, 1)
 })
 test('Effect document schema rejects unknown/private fields, versions, duplicates, images and oversized documents', () => {
@@ -334,10 +305,7 @@ test('invalid form retains input; uploads and oversized bodies rejected', async 
 test('owner documents retain browser-origin fix and revision fields', async () => {
   const { call } = await fixture()
   for (const path of ['/owner', '/owner/new'])
-    assert.equal(
-      (await call(path, true)).headers.get('referrer-policy'),
-      'same-origin',
-    )
+    assert.equal((await call(path, true)).headers.get('referrer-policy'), 'same-origin')
   assert.match(await (await call('/owner/new', true)).text(), /name="revision"/)
   assert.equal((await call('/')).headers.get('referrer-policy'), 'no-referrer')
 })
@@ -368,10 +336,7 @@ test('GitHub adapter reads/writes UTF-8 with exact SHA/branch and server-only cr
   const put = JSON.parse(calls[1].init.body)
   assert.equal(put.sha, 'a'.repeat(40))
   assert.equal(put.branch, 'wishlist-data')
-  assert.deepEqual(
-    JSON.parse(Buffer.from(put.content, 'base64').toString('utf8')),
-    data,
-  )
+  assert.deepEqual(JSON.parse(Buffer.from(put.content, 'base64').toString('utf8')), data)
   assert.equal(calls[0].init.headers.Authorization, 'Bearer synthetic-secret')
   assert.equal(calls[0].init.cache, 'no-store')
   assert.doesNotMatch(calls[1].init.body, /synthetic-secret/)
@@ -382,10 +347,7 @@ test('GitHub SHA conflict never retries or changes submitted revision', async ()
     writes++
     return new Response('', { status: 409 })
   })
-  await assert.rejects(
-    store.write({ version: 1, wishes: [] }, 'a'.repeat(40)),
-    { status: 409 },
-  )
+  await assert.rejects(store.write({ version: 1, wishes: [] }, 'a'.repeat(40)), { status: 409 })
   assert.equal(writes, 1)
 })
 test('GitHub failure, invalid data, timeout and rate limits fail closed without retry storms', async () => {
@@ -450,34 +412,99 @@ test('public filtering preserves durable order within favorite priority', async 
   assert.equal((await call('/?kategorie=invalid')).status, 400)
 })
 
-test('Worker entry keeps credentials server-side and checks authentication before owner data access', async t => {
+test('Worker entry keeps credentials server-side and checks authentication before owner data access', async (t) => {
   const { default: worker } = await import('../app/worker.ts')
   let calls = 0
-  t.mock.method(globalThis, 'fetch', async () => {
+  let isPrivate = false
+  t.mock.method(globalThis, 'fetch', async (url) => {
     calls++
+    if (url === 'https://api.github.com/repos/blackmath88/wishlist') {
+      return Response.json({ private: isPrivate })
+    }
     return githubFile({
       version: 1,
-      wishes: [{ ...blank, id: 'one', title: 'Public wish', archived: false }],
+      wishes: [{ ...blank, id: 'one', title: 'Family wish', archived: false }],
     })
   })
   const env = {
     ...settings,
+    ...familyEnv,
     ASSETS: { fetch: async () => new Response('asset') },
   }
+  const visit = (path, cookie = '') =>
+    worker.fetch(new Request(origin + path, { headers: { cookie } }), env)
+  assert.equal((await visit('/owner')).status, 403)
+  const locked = await visit('/?kategorie=Digitales')
+  assert.match(await locked.text(), /Familiencode/)
+  assert.equal((await visit('/wishlist.css')).status, 200)
+  const login = await worker.fetch(attempt('0123'), env)
+  assert.equal(login.status, 303)
+  const cookie = login.headers.get('set-cookie').split(';')[0]
+  assert.equal((await visit('/owner', cookie)).status, 403)
   const denied = await worker.fetch(
-    new Request(origin + '/owner/new', { method: 'POST', headers: { origin } }),
+    new Request(origin + '/owner/new', { method: 'POST', headers: { origin, cookie } }),
     env,
   )
   assert.equal(denied.status, 403)
   assert.equal(calls, 0)
-  const publicResponse = await worker.fetch(new Request(origin), env)
-  assert.equal(publicResponse.status, 200)
-  const html = await publicResponse.text()
-  assert.match(html, /Public wish/)
-  assert.doesNotMatch(html, /synthetic-secret|Authorization|GITHUB_TOKEN/)
-  assert.equal(
-    (await worker.fetch(new Request(origin + '/wishlist.css'), env)).status,
-    200,
-  )
+  assert.equal((await visit('/', cookie)).status, 503)
   assert.equal(calls, 1)
+  isPrivate = true
+  const response = await visit('/', cookie)
+  assert.equal(response.status, 200)
+  const html = await response.text()
+  assert.match(html, /Family wish/)
+  assert.doesNotMatch(html, /synthetic-secret|Authorization|GITHUB_TOKEN/)
+  assert.equal(calls, 3)
+})
+
+const familyEnv = {
+  FAMILY_PIN: '0123',
+  SESSION_SECRET: 'synthetic-secret'.repeat(3),
+  PIN_LIMIT: { limit: async () => ({ success: true }) },
+}
+const attempt = (pin, source = origin) =>
+  new Request(origin + '/unlock', {
+    method: 'POST',
+    body: new URLSearchParams({ pin }),
+    headers: { origin: source },
+  })
+test('family login fails closed and throttles guesses', async () => {
+  const { family } = await import('../app/family.ts')
+  for (const invalid of [{ FAMILY_PIN: '123' }, { SESSION_SECRET: '' }, { PIN_LIMIT: undefined }]) {
+    assert.equal((await family(attempt('0123'), { ...familyEnv, ...invalid })).status, 503)
+  }
+  assert.equal((await family(attempt('0123', 'https://other.test'), familyEnv)).status, 403)
+  assert.equal((await family(attempt('1234'), familyEnv)).status, 403)
+  assert.equal(
+    (
+      await family(attempt('0123'), {
+        ...familyEnv,
+        PIN_LIMIT: { limit: async () => ({ success: false }) },
+      })
+    ).status,
+    429,
+  )
+})
+test('family cookie signature, scope, rotation and expiry', async () => {
+  const { family } = await import('../app/family.ts')
+  const now = Date.now()
+  const ok = await family(attempt('0123'), familyEnv, now)
+  const set = ok.headers.get('set-cookie')
+  assert.match(set, /Path=\/; Secure; HttpOnly; SameSite=Lax; Max-Age=2592000/)
+  const cookie = set.split(';')[0]
+  const visit = (env = familyEnv, time = now, value = cookie) =>
+    family(new Request(origin, { headers: { cookie: value } }), env, time)
+  assert.equal(await visit(), null)
+  for (const result of [
+    await visit({ ...familyEnv, FAMILY_PIN: '9999' }),
+    await visit(familyEnv, now + 2592000000),
+    await visit(
+      familyEnv,
+      now,
+      cookie.replace(/\d{10}/, (v) => String(Number(v) - 1)),
+    ),
+  ]) {
+    assert.match(await result.text(), /Familiencode/)
+  }
 })

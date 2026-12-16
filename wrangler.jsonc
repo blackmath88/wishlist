@@ -1,0 +1,16 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "wishlist",
+  "main": "app/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "keep_vars": true,
+  "routes": [{ "pattern": "wishlist.bridge-work.ai", "custom_domain": true }],
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": true },
+  "observability": { "enabled": false },
+  "ratelimits": [
+    { "name": "PIN_LIMIT", "namespace_id": "16122026", "simple": { "limit": 5, "period": 60 } }
+  ],
+  "vars": { "DATA_REPOSITORY": "blackmath88/wishlist", "DATA_BRANCH": "wishlist-data" }
+}
